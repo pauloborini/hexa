@@ -51,6 +51,14 @@ final class AppUninstaller: ObservableObject {
         case relatedMatch(String?)
     }
 
+    enum RemovalFailureReason {
+        case safetyGuard
+        case serviceNotUnloaded
+        case leftoversRemain
+        case moveFailed
+        case finderNotRemoved
+    }
+
     struct Leftover: Identifiable, Equatable {
         let id = UUID()
         let url: URL
@@ -66,6 +74,14 @@ final class AppUninstaller: ObservableObject {
         /// and installer aliases synthesized after a bundle is already gone.
         var targetURL: URL? = nil
         var targetName: String? = nil
+        var evidenceFromContainerMetadata = false
+        var removalFailureReason: RemovalFailureReason?
+
+        func failed(because reason: RemovalFailureReason) -> Leftover {
+            var item = self
+            item.removalFailureReason = reason
+            return item
+        }
 
         var name: String { url.lastPathComponent }
 
@@ -82,7 +98,7 @@ final class AppUninstaller: ObservableObject {
                     return .signedGroup(groupID)
                 }
                 if let evidenceID = Self.nonEmpty(evidenceBundleID) {
-                    return .containerMetadata(evidenceID)
+                    return evidenceFromContainerMetadata ? .containerMetadata(evidenceID) : .bundleIdentifier(evidenceID)
                 }
                 if let bundleID = Self.nonEmpty(ownerBundleID) {
                     return .bundleIdentifier(bundleID)
@@ -203,6 +219,7 @@ final class AppUninstaller: ObservableObject {
         let evidenceBundleID: String?
         let confidence: UninstallerSupport.LeftoverMatch
         var include: Bool
+        var evidenceFromContainerMetadata = false
     }
 
     init(historyStore: OperationHistoryStore = .shared) {
@@ -232,13 +249,10 @@ final class AppUninstaller: ObservableObject {
     ) -> OperationHistoryEntry {
         let targetNames = targets.map(\.name).filter { !$0.isEmpty }
         let title = targetNames.isEmpty ? fallbackTitle : targetNames.joined(separator: ", ")
-        let bundleIDs = targets.compactMap(\.bundleID).filter { !$0.isEmpty }
-        let detail = bundleIDs.isEmpty ? nil : bundleIDs.joined(separator: ", ")
         return OperationHistoryEntry(
             module: .uninstaller,
             timestamp: timestamp,
             title: title,
-            detail: detail,
             movedBytes: movedToTrash,
             freedBytes: freedPermanently,
             removedCount: removedCount,
@@ -854,6 +868,7 @@ final class AppUninstaller: ObservableObject {
             let homebrewRemovedAppsCount = countPendingHomebrewApps
                 ? states.filter {
                     packageRemovedApplicationPaths.contains($0.key) && !chosenAppTargetKeys.contains($0.key)
+                        && UninstallerSupport.isConfirmedAbsent(at: $0.target.url)
                 }.count
                 : 0
             let removedCount = trashedCount + homebrewRemovedAppsCount
@@ -982,7 +997,7 @@ final class AppUninstaller: ObservableObject {
             // A bundle already gone names no call of ours, so it enters no total.
             failed.append(contentsOf: bundles.filter {
                 !UninstallerSupport.isConfirmedAbsent(at: $0.url)
-            })
+            }.map { $0.failed(because: .leftoversRemain) })
             trashInstallLinkIfBundleIsGone(installLink, failed: &failed,
                                            trash: trash, finderTrash: finderTrash)
             return (outcomes, failed)
@@ -1036,6 +1051,7 @@ final class AppUninstaller: ObservableObject {
                                            finderTrash: finderTrash) {
             // The alias is synthesized after the scan, so carry the target
             // association a retry needs to put it back in the right batch.
+            failure.removalFailureReason = .finderNotRemoved
             failure.targetURL = bundle
             failure.targetName = bundle.deletingPathExtension().lastPathComponent
             failed.append(failure)
@@ -1081,7 +1097,7 @@ final class AppUninstaller: ObservableObject {
                 // Same absence rule as the safety guard below: a confirmed
                 // absence enters no total.
                 if !UninstallerSupport.isConfirmedAbsent(at: item.url) {
-                    failed.append(item)
+                    failed.append(item.failed(because: .safetyGuard))
                 }
                 continue
             }
@@ -1091,7 +1107,7 @@ final class AppUninstaller: ObservableObject {
                 // item, so it enters no total; a still-present path, or one
                 // we can no longer read, stays a failure.
                 if !UninstallerSupport.isConfirmedAbsent(at: item.url) {
-                    failed.append(item)
+                    failed.append(item.failed(because: .safetyGuard))
                 }
                 continue
             }
@@ -1101,7 +1117,7 @@ final class AppUninstaller: ObservableObject {
                 guard let target = privilegedTarget(item.url),
                       unloadedPrivileged.contains(target) else {
                     if !UninstallerSupport.isConfirmedAbsent(at: item.url) {
-                        failed.append(item)
+                        failed.append(item.failed(because: .serviceNotUnloaded))
                     }
                     continue
                 }
@@ -1109,7 +1125,7 @@ final class AppUninstaller: ObservableObject {
             // Unload a user agent first. If launchd still holds the job,
             // the plist stays where it is and the item counts as failed.
             guard Self.unloadAgentBeforeTrash(item.url) else {
-                failed.append(item)
+                failed.append(item.failed(because: .serviceNotUnloaded))
                 continue
             }
             switch UninstallerSupport.trashUserLockedObject(
@@ -1119,7 +1135,7 @@ final class AppUninstaller: ObservableObject {
                 outcomes.append(.movedToTrash(size: item.size))
                 continue
             case .failed:
-                failed.append(item)
+                failed.append(item.failed(because: .moveFailed))
                 continue
             case .notLocked:
                 break
@@ -1133,7 +1149,7 @@ final class AppUninstaller: ObservableObject {
                 if UninstallerSupport.entryExists(at: item.url) {
                     stubborn.append(item)
                 } else if !UninstallerSupport.isConfirmedAbsent(at: item.url) {
-                    failed.append(item)
+                    failed.append(item.failed(because: .moveFailed))
                 }
             }
         }
@@ -1158,7 +1174,7 @@ final class AppUninstaller: ObservableObject {
         failed.append(contentsOf: stubborn.filter { item in
             !stillSafe.contains(where: { $0.id == item.id })
                 && !UninstallerSupport.isConfirmedAbsent(at: item.url)
-        })
+        }.map { $0.failed(because: .safetyGuard) })
         if !stillSafe.isEmpty {
             finderTrash(stillSafe.map(\.url))
         }
@@ -1167,7 +1183,7 @@ final class AppUninstaller: ObservableObject {
                 // Finder's delete moves to the Trash, never removes for good.
                 outcomes.append(.movedToTrash(size: item.size))
             } else {
-                failed.append(item)
+                failed.append(item.failed(because: .finderNotRemoved))
             }
         }
     }
@@ -1321,7 +1337,7 @@ final class AppUninstaller: ObservableObject {
                 // A failed lookup is not proof of removal. Keep the failure visible.
                 homebrewRemovedApplicationPaths.remove(removal.targetPath)
                 setInclude(true, for: removal.app.id)
-                lookupFailed.append(removal.app)
+                lookupFailed.append(removal.app.failed(because: .safetyGuard))
             }
         }
 
@@ -1358,7 +1374,10 @@ final class AppUninstaller: ObservableObject {
 
     private func consumeHomebrewRemovedAppsCount() -> Int {
         guard !homebrewAppsCountedInHistory else { return 0 }
-        let count = homebrewRemovedApplicationPaths.count
+        let count = targetStates.filter {
+            homebrewRemovedApplicationPaths.contains($0.key)
+                && UninstallerSupport.isConfirmedAbsent(at: $0.target.url)
+        }.count
         if count > 0 { homebrewAppsCountedInHistory = true }
         return count
     }
@@ -1544,7 +1563,8 @@ final class AppUninstaller: ObservableObject {
                                 evidenceBundleID: candidate.evidenceBundleID,
                                 confidence: candidate.confidence,
                                 fileIdentity: fileIdentity,
-                                include: candidate.include && !UninstallerSupport.userLockEligible(at: candidate.url))
+                                include: candidate.include && !UninstallerSupport.userLockEligible(at: candidate.url),
+                                evidenceFromContainerMetadata: candidate.evidenceFromContainerMetadata)
             }
             .sorted { ($0.category.sortRank, -$0.size) < ($1.category.sortRank, -$1.size) }
         return cancellation.isCancelled ? [] : result
@@ -1599,7 +1619,8 @@ final class AppUninstaller: ObservableObject {
             paths.append(ScanCandidate(url: url, category: category,
                                        ownerBundleID: owner, ownerGroupID: groupID,
                                        evidenceBundleID: evidence,
-                                       confidence: match, include: false))
+                                       confidence: match, include: false,
+                                       evidenceFromContainerMetadata: true))
         }
     }
 

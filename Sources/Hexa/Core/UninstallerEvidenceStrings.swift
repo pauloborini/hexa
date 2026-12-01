@@ -5,6 +5,8 @@ import Foundation
 
 /// Localized association evidence and recent history strings for the Uninstaller.
 struct UninstallerEvidenceFeatureStrings {
+    let serviceNotUnloaded: String
+    let leftoversRemain: String
     let selectedAppEvidence: String
     let signedGroupFormat: String
     let containerMetadataFormat: String
@@ -64,6 +66,8 @@ extension FeatureStrings {
 
 extension UninstallerEvidenceFeatureStrings {
     static let enUS = UninstallerEvidenceFeatureStrings(
+        serviceNotUnloaded: "The service could not be unloaded.",
+        leftoversRemain: "The app stays until its selected leftovers are removed.",
         selectedAppEvidence: "Selected app bundle",
         signedGroupFormat: "Signed group: %@",
         containerMetadataFormat: "Container metadata: %@",
@@ -78,6 +82,8 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let ptBR = UninstallerEvidenceFeatureStrings(
+        serviceNotUnloaded: "Não foi possível descarregar o serviço.",
+        leftoversRemain: "O app permanece até que as sobras selecionadas sejam removidas.",
         selectedAppEvidence: "Pacote do app selecionado",
         signedGroupFormat: "Grupo assinado: %@",
         containerMetadataFormat: "Metadados do container: %@",
@@ -92,6 +98,8 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let es = UninstallerEvidenceFeatureStrings(
+        serviceNotUnloaded: "No se pudo descargar el servicio.",
+        leftoversRemain: "La app permanece hasta que se eliminen los restos seleccionados.",
         selectedAppEvidence: "Paquete de la app seleccionada",
         signedGroupFormat: "Grupo firmado: %@",
         containerMetadataFormat: "Metadatos del contenedor: %@",
@@ -106,6 +114,8 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let fr = UninstallerEvidenceFeatureStrings(
+        serviceNotUnloaded: "Impossible de décharger le service.",
+        leftoversRemain: "L’app reste en place jusqu’à la suppression des éléments résiduels sélectionnés.",
         selectedAppEvidence: "Paquet de l'app sélectionnée",
         signedGroupFormat: "Groupe signé : %@",
         containerMetadataFormat: "Métadonnées du conteneur : %@",
@@ -120,6 +130,8 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let de = UninstallerEvidenceFeatureStrings(
+        serviceNotUnloaded: "Der Dienst konnte nicht entladen werden.",
+        leftoversRemain: "Die App bleibt erhalten, bis die ausgewählten Überreste entfernt wurden.",
         selectedAppEvidence: "Ausgewähltes App-Paket",
         signedGroupFormat: "Signierte Gruppe: %@",
         containerMetadataFormat: "Container-Metadaten: %@",
@@ -134,6 +146,8 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let it = UninstallerEvidenceFeatureStrings(
+        serviceNotUnloaded: "Impossibile disattivare il servizio.",
+        leftoversRemain: "L’app rimane finché non vengono rimossi i residui selezionati.",
         selectedAppEvidence: "Pacchetto dell'app selezionata",
         signedGroupFormat: "Gruppo firmato: %@",
         containerMetadataFormat: "Metadati del contenitore: %@",
@@ -148,6 +162,8 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let tr = UninstallerEvidenceFeatureStrings(
+        serviceNotUnloaded: "Servis durdurulamadı.",
+        leftoversRemain: "Seçilen kalıntılar kaldırılana kadar uygulama yerinde kalır.",
         selectedAppEvidence: "Seçilen uygulama paketi",
         signedGroupFormat: "İmzalı grup: %@",
         containerMetadataFormat: "Kapsayıcı meta verisi: %@",
@@ -162,6 +178,8 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let ru = UninstallerEvidenceFeatureStrings(
+        serviceNotUnloaded: "Не удалось выгрузить службу.",
+        leftoversRemain: "Приложение останется, пока не будут удалены выбранные остатки.",
         selectedAppEvidence: "Пакет выбранного приложения",
         signedGroupFormat: "Подписанная группа: %@",
         containerMetadataFormat: "Метаданные контейнера: %@",
@@ -176,6 +194,8 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let sk = UninstallerEvidenceFeatureStrings(
+        serviceNotUnloaded: "Službu sa nepodarilo vypnúť.",
+        leftoversRemain: "Aplikácia zostane, kým sa neodstránia vybrané zvyšky.",
         selectedAppEvidence: "Vybraný balík aplikácie",
         signedGroupFormat: "Podpísaná skupina: %@",
         containerMetadataFormat: "Metadáta kontajnera: %@",
@@ -190,6 +210,8 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let ja = UninstallerEvidenceFeatureStrings(
+        serviceNotUnloaded: "サービスを停止できませんでした。",
+        leftoversRemain: "選択した残存ファイルを削除するまでアプリは残ります。",
         selectedAppEvidence: "選択したアプリバンドル",
         signedGroupFormat: "署名グループ: %@",
         containerMetadataFormat: "コンテナメタデータ: %@",
@@ -204,6 +226,8 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let ko = UninstallerEvidenceFeatureStrings(
+        serviceNotUnloaded: "서비스를 중지하지 못했습니다.",
+        leftoversRemain: "선택한 잔여 항목을 제거할 때까지 앱이 유지됩니다.",
         selectedAppEvidence: "선택한 앱 번들",
         signedGroupFormat: "서명된 그룹: %@",
         containerMetadataFormat: "컨테이너 메타데이터: %@",
@@ -218,6 +242,8 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let uk = UninstallerEvidenceFeatureStrings(
+        serviceNotUnloaded: "Не вдалося вивантажити службу.",
+        leftoversRemain: "Програма залишиться, доки не буде видалено вибрані залишки.",
         selectedAppEvidence: "Пакет вибраної програми",
         signedGroupFormat: "Підписана група: %@",
         containerMetadataFormat: "Метадані контейнера: %@",
@@ -232,6 +258,8 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let zhHans = UninstallerEvidenceFeatureStrings(
+        serviceNotUnloaded: "无法卸载该服务。",
+        leftoversRemain: "在所选残留项目移除之前，应用会保留。",
         selectedAppEvidence: "已选择的应用包",
         signedGroupFormat: "签名组：%@",
         containerMetadataFormat: "容器元数据：%@",
@@ -246,6 +274,8 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let zhTW = UninstallerEvidenceFeatureStrings(
+        serviceNotUnloaded: "無法卸載該服務。",
+        leftoversRemain: "在所選殘留項目移除之前，應用程式會保留。",
         selectedAppEvidence: "已選擇的應用程式套件",
         signedGroupFormat: "簽章群組：%@",
         containerMetadataFormat: "容器詮釋資料：%@",
@@ -260,6 +290,8 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let zhHK = UninstallerEvidenceFeatureStrings(
+        serviceNotUnloaded: "無法卸載該服務。",
+        leftoversRemain: "在所選殘留項目移除之前，應用程式會保留。",
         selectedAppEvidence: "已選擇的應用程式套件",
         signedGroupFormat: "簽章群組：%@",
         containerMetadataFormat: "容器元數據：%@",
