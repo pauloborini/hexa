@@ -17,10 +17,16 @@ struct UninstallerView: View {
     @State private var pendingHomebrewRemoval: AppUninstaller.HomebrewRemovalConfirmation?
     @State private var pendingQuitNames: [String] = []
     @State private var showHomebrewDetails = false
+    @State private var showRecentHistory = false
+
+    private var evidenceStrings: UninstallerEvidenceFeatureStrings {
+        FeatureStrings.uninstallerEvidence(l10n.language)
+    }
 
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onAppear { uninstaller.refreshHistory() }
             .alert(l10n.s.homebrewConfirmUninstallTitle,
                    isPresented: Binding(get: { pendingHomebrewRemoval != nil },
                                         set: { if !$0 { pendingHomebrewRemoval = nil } }),
@@ -89,6 +95,9 @@ struct UninstallerView: View {
                         }
                     }
                 }
+                if !uninstaller.recentHistory.isEmpty {
+                    recentHistorySection
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, HexaTheme.Spacing.pageGap)
@@ -113,6 +122,71 @@ struct UninstallerView: View {
             guard !urls.isEmpty else { return false }
             return uninstaller.select(appURLs: UninstallerSupport.droppedSelectionURLs(urls))
         } isTargeted: { dropTargeted = $0 }
+    }
+
+    private var recentHistorySection: some View {
+        HexaDisclosure(isExpanded: $showRecentHistory, indentsContent: false) {
+            HStack(spacing: HexaTheme.Spacing.xs) {
+                HexaIcons.image("clock.arrow.circlepath", size: HexaIconMetrics.label)
+                    .foregroundStyle(HexaTheme.fgSecondary)
+                Text(evidenceStrings.recentHistoryTitle)
+                    .font(.hexa(.label))
+                    .foregroundStyle(HexaTheme.fgSecondary)
+                Text("\(uninstaller.recentHistory.count)")
+                    .font(.hexa(.micro))
+                    .foregroundStyle(HexaTheme.fgTertiary)
+                    .monospacedDigit()
+            }
+            .accessibilityLabel(evidenceStrings.recentHistoryTitle)
+        } content: {
+            HexaCard {
+                VStack(alignment: .leading, spacing: HexaTheme.Spacing.s) {
+                    ForEach(Array(uninstaller.recentHistory.prefix(10).enumerated()), id: \.element.id) { index, entry in
+                        if index > 0 {
+                            HairlineDivider()
+                        }
+                        historyRow(entry)
+                    }
+                    HairlineDivider()
+                    HStack {
+                        Spacer(minLength: 0)
+                        Button(evidenceStrings.clearHistoryButton) {
+                            uninstaller.clearHistory()
+                        }
+                        .buttonStyle(HexaActionButtonStyle())
+                        .controlSize(.small)
+                        .accessibilityLabel(evidenceStrings.clearHistoryButton)
+                    }
+                }
+            }
+        }
+    }
+
+    private func historyRow(_ entry: OperationHistoryEntry) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: HexaTheme.Spacing.s) {
+            VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
+                Text(entry.title)
+                    .font(.hexa(.body))
+                    .foregroundStyle(HexaTheme.fgPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(evidenceStrings.historySummary(
+                    removedCount: entry.removedCount,
+                    movedBytes: entry.movedBytes,
+                    freedBytes: entry.freedBytes,
+                    failedCount: entry.failedCount
+                ))
+                    .font(.hexa(.label))
+                    .foregroundStyle(HexaTheme.fgSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer(minLength: HexaTheme.Spacing.s)
+            Text(AppUninstaller.relativeTimestamp(for: entry.timestamp, language: l10n.language))
+                .font(.hexa(.label))
+                .foregroundStyle(HexaTheme.fgTertiary)
+                .lineLimit(1)
+        }
     }
 
     private var dropZone: some View {
@@ -247,8 +321,12 @@ struct UninstallerView: View {
     }
 
     private func row(_ item: AppUninstaller.Leftover) -> some View {
-        HStack(spacing: HexaTheme.Spacing.s) {
-            Toggle("", isOn: includeBinding(item)).labelsHidden().toggleStyle(.checkbox)
+        let evidence = AppUninstaller.formattedEvidence(for: item, strings: evidenceStrings)
+        return HStack(spacing: HexaTheme.Spacing.s) {
+            Toggle("", isOn: includeBinding(item))
+                .labelsHidden()
+                .toggleStyle(.checkbox)
+                .accessibilityLabel(item.name)
             Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
                 .resizable().frame(width: 22, height: 22)
             VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
@@ -266,6 +344,12 @@ struct UninstallerView: View {
                         .truncationMode(.head)
                 }
                 .font(.hexa(.label))
+                Text(evidence)
+                    .font(.hexa(.label))
+                    .foregroundStyle(HexaTheme.fgSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(evidence)
                 if UninstallerSupport.isHiddenHomeRoot(item.url, home: NSHomeDirectory()) {
                     Text(l10n.s.uninstallerHiddenHomeLegend)
                         .font(.hexa(.label))
