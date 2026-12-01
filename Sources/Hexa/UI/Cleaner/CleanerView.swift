@@ -39,7 +39,7 @@ struct CleanerView: View {
     @State private var expandedGroups: Set<DisplayGroup.ID> = []
     /// Emptying the Trash is the Cleaner's one permanent action, so a clean
     /// that includes it asks first.
-    @State private var confirmingTrash = false
+    @State private var pendingTrashConfirmation: Set<UUID>?
     /// Where the large and old files list was opened from. Nil means the
     /// Cleaner itself is on screen. The route is view only: the Cleaner's
     /// phase, its items and their selection are never reset by opening or
@@ -48,15 +48,17 @@ struct CleanerView: View {
     /// Marked rows of the list. Empty when the list opens and after every
     /// search: nothing is ever marked for the user.
     @State private var largeFilesMarked: Set<String> = []
-    /// True from the confirmation until the batch reports back, so a second
-    /// click on the Trash, and a new search, are held instead of silently
-    /// dropped. Closing the list does not clear it: the batch still runs.
-    @State private var largeFilesRemovalPending = false
+    @State private var largeFilesPendingConfirmation: [LargeFiles.Candidate] = []
     @State private var confirmingLargeFilesRemoval = false
     /// Whether the space map is open from the idle screen. Like the list's route
     /// it is view only: opening it measures nothing, and leaving it stops only
     /// the reading the map was showing.
     @State private var spaceMapOpen = false
+    /// Whether the local AI models review screen is open. Route only: opening
+    /// it scans nothing until the user triggers discovery explicitly.
+    @State private var localModelsOpen = false
+    /// Purely in-memory filter and sort state for Large Files results.
+    @State private var largeFilesFilter = LargeFiles.Filter()
     /// Tightens paddings for the panel and launcher.
     var compact = false
     var settingsMode = false
@@ -66,6 +68,8 @@ struct CleanerView: View {
             .frame(maxWidth: .infinity)
             .onAppear {
                 CleanerScheduler.shared.setSurfaceVisible(true)
+                cleaner.refreshHistory()
+                cleaner.refreshIgnoredPaths()
             }
             .onDisappear {
                 CleanerScheduler.shared.setSurfaceVisible(false)
@@ -73,12 +77,14 @@ struct CleanerView: View {
                 // for a screen nobody sees.
                 cleaner.cancelSpaceInventory()
                 cleaner.cancelLargeFiles()
+                cleaner.cancelLocalModels()
             }
-            // Every delivered report ends the batch, even one equal to the report
-            // before it, which a change of the value would miss. The first value
-            // is the report already published, so it is dropped.
-            .onReceive(cleaner.$largeFilesRemoval.dropFirst()) { report in
-                if report != nil { largeFilesRemovalPending = false }
+            .onChange(of: settingsMode) { _, isSettings in
+                if isSettings {
+                    cleaner.cancelSpaceInventory()
+                    cleaner.cancelLargeFiles()
+                    cleaner.cancelLocalModels()
+                }
             }
     }
 
@@ -88,6 +94,8 @@ struct CleanerView: View {
             settingsContent
         } else if largeFilesOrigin != nil {
             largeFilesScreen
+        } else if localModelsOpen {
+            localModelsScreen
         } else if spaceMapOpen {
             spaceMapScreen
         } else {
@@ -238,6 +246,9 @@ struct CleanerView: View {
                 workspaceIdleState
             }
         }
+        .onAppear {
+            cleaner.refreshHistory()
+        }
     }
 
     // MARK: Settings Mode
@@ -249,9 +260,17 @@ struct CleanerView: View {
                 screenshotsSection
                 codingConversationsSection
                 largeFilesThresholdsSection
+                CleanerIgnoreListSettingsSection(
+                    paths: cleaner.ignoredPaths,
+                    onRestore: { cleaner.unignore(path: $0) },
+                    onClear: { cleaner.clearIgnoredPaths() }
+                )
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, HexaTheme.Spacing.pageGap)
+        }
+        .onAppear {
+            cleaner.refreshIgnoredPaths()
         }
     }
 
@@ -465,6 +484,8 @@ struct CleanerView: View {
                     largeFilesEntry(from: .idle)
                     HairlineDivider()
                     spaceMapEntry
+                    HairlineDivider()
+                    localModelsEntry
 
                     if !permissions.fullDiskAccess {
                         HairlineDivider()
@@ -472,6 +493,11 @@ struct CleanerView: View {
                     }
                 }
             }
+            CleanerHistorySection(
+                entries: cleaner.recentHistory,
+                compact: false,
+                onClear: { cleaner.clearHistory() }
+            )
         }
     }
 
@@ -496,8 +522,16 @@ struct CleanerView: View {
                 .frame(maxWidth: 380)
             spaceMapEntry
                 .frame(maxWidth: 380)
+            localModelsEntry
+                .frame(maxWidth: 380)
             scheduleCard
             screenshotsCard
+            CleanerHistorySection(
+                entries: cleaner.recentHistory,
+                compact: true,
+                onClear: { cleaner.clearHistory() }
+            )
+            .frame(maxWidth: 380)
             if !permissions.fullDiskAccess {
                 FullDiskAccessNote(compact: compact).frame(maxWidth: 380)
             }
@@ -536,15 +570,15 @@ struct CleanerView: View {
         return [0] + choices
     }
 
-    /// How old an untouched screenshot must be to be listed, or off. The
-    /// Settings page explains it; the panel keeps it to one line.
+    /// How old an untouched screenshot must be to be listed, or off. The Settings page carries the explanation.
     private var screenshotsCard: some View {
         VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
             HStack(spacing: HexaTheme.Spacing.s) {
                 HexaIcons.image("camera.viewfinder").foregroundStyle(HexaTheme.fgSecondary)
                 Text(l10n.s.cleanerCatScreenshots)
                     .font(.hexa(.body))
-                Spacer()
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: HexaTheme.Spacing.s)
                 Picker("", selection: $screenshotAgeDays) {
                     ForEach(screenshotAgeChoices, id: \.self) { days in
                         Text(days == 0
@@ -554,6 +588,7 @@ struct CleanerView: View {
                     }
                 }
                 .labelsHidden()
+                .accessibilityLabel(l10n.s.cleanerCatScreenshots)
                 .fixedSize()
             }
             if !compact {
@@ -920,6 +955,10 @@ struct CleanerView: View {
                         .padding(HexaTheme.Spacing.m)
                         .hexaSectionCard(padded: false)
                         .padding(.bottom, HexaTheme.Spacing.s)
+                    localModelsEntry
+                        .padding(HexaTheme.Spacing.m)
+                        .hexaSectionCard(padded: false)
+                        .padding(.bottom, HexaTheme.Spacing.s)
                     spaceInventorySection
                 }
                 .padding(.horizontal, HexaTheme.Spacing.l)
@@ -1085,6 +1124,20 @@ struct CleanerView: View {
             Button(l10n.s.cleanerRevealInFinder) {
                 NSWorkspace.shared.activateFileViewerSelecting([item.url])
             }
+            Divider()
+            Button {
+                cleaner.ignore(url: item.url)
+            } label: {
+                Label(
+                    FeatureStrings.cleanerManagement(l10n.language).ignoreInFutureScans,
+                    hexaIcon: "eye.slash"
+                )
+            }
+        }
+        .accessibilityAction(
+            named: Text(FeatureStrings.cleanerManagement(l10n.language).ignoreInFutureScans)
+        ) {
+            cleaner.ignore(url: item.url)
         }
     }
 
@@ -1169,29 +1222,23 @@ struct CleanerView: View {
     private func spaceInventoryRanking(_ map: SpaceMap) -> some View {
         if !map.ranking.isEmpty {
             let highlightCount = map.volume.lowSpace ? 3 : 0
+            let openLabel = FeatureStrings.cleanerSpaceAndModels(l10n.language).drilldownOpenFolder
             Text(l10n.s.spaceInventoryRankingTitle)
                 .font(.hexa(.label)).foregroundStyle(HexaTheme.fgSecondary)
                 .padding(.top, HexaTheme.Spacing.xs)
             ForEach(Array(map.ranking.enumerated()), id: \.element.id) { index, entry in
-                HStack(spacing: HexaTheme.Spacing.s) {
-                    VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
-                        Text(entry.url.lastPathComponent)
-                            .font(.hexa(.body))
-                        Text(abbreviateHome(entry.url))
-                            .font(.hexa(.label)).foregroundStyle(HexaTheme.fgTertiary)
-                            .lineLimit(1).truncationMode(.head)
-                    }
-                    Spacer()
-                    if entry.partial {
-                        Text(l10n.s.spaceInventoryPartialMark)
-                            .font(.hexa(.micro)).foregroundStyle(HexaTheme.statusWarning)
-                    }
-                    Text(Self.byteString(entry.size))
-                        .font(.hexa(.label))
-                        .foregroundStyle(index < highlightCount ? HexaTheme.statusWarning : HexaTheme.fgSecondary)
-                        .monospacedDigit()
-                }
-                .padding(.vertical, HexaTheme.Spacing.xs)
+                SpaceRankingRow(
+                    entry: entry,
+                    highlighted: index < highlightCount,
+                    compact: compact,
+                    abbreviatedPath: abbreviateHome(entry.url),
+                    sizeText: Self.byteString(entry.size),
+                    partialMark: l10n.s.spaceInventoryPartialMark,
+                    openLabel: openLabel,
+                    revealLabel: l10n.s.cleanerRevealInFinder,
+                    onDrillInto: { drillIntoSpaceFolder(entry.url) },
+                    onRevealInFinder: { revealInFinder(entry.url) }
+                )
             }
         }
     }
@@ -1409,11 +1456,17 @@ struct CleanerView: View {
             spaceMapHeader
             HairlineDivider()
             OverlayScrollView {
-                spaceInventorySection
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, HexaTheme.Spacing.l)
-                    .padding(.top, HexaTheme.Spacing.m)
-                    .padding(.bottom, HexaTheme.Spacing.pageGap)
+                Group {
+                    if !cleaner.spaceMapStack.isEmpty || cleaner.spaceDrilldownIsComputing {
+                        spaceDrilldownContent
+                    } else {
+                        spaceInventorySection
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, HexaTheme.Spacing.l)
+                .padding(.top, HexaTheme.Spacing.m)
+                .padding(.bottom, HexaTheme.Spacing.pageGap)
             }
             .frame(maxWidth: .infinity, minHeight: compact ? 280 : 0, maxHeight: .infinity)
         }
@@ -1440,6 +1493,7 @@ struct CleanerView: View {
     private func closeSpaceMap() {
         spaceMapOpen = false
         cleaner.cancelSpaceInventory()
+        cleaner.popSpaceMap(to: -1)
     }
 
     // MARK: Large and old files
@@ -1525,8 +1579,8 @@ struct CleanerView: View {
         HStack(spacing: HexaTheme.Spacing.s) {
             Button(l10n.s.largeFilesSearch) { startLargeFilesSearch() }
                 .buttonStyle(HexaActionButtonStyle())
-                .disabled(cleaner.largeFilesIsComputing || largeFilesRemovalPending)
-            if cleaner.largeFilesIsComputing || largeFilesRemovalPending {
+                .disabled(cleaner.largeFilesIsComputing || cleaner.largeFilesRemovalInFlight)
+            if cleaner.largeFilesIsComputing || cleaner.largeFilesRemovalInFlight {
                 ProgressView()
                     .controlSize(.small)
                     .accessibilityLabel(l10n.s.loadingMessage)
@@ -1564,7 +1618,22 @@ struct CleanerView: View {
                         .padding(.vertical, HexaTheme.Spacing.xs)
                 }
             } else {
-                largeFilesGroup(result)
+                let filteredCandidates = result.filtered(filter: largeFilesFilter)
+                let availableFolders = LargeFiles.availableTopFolders(in: result)
+                let filteredBytes = filteredCandidates.reduce(Int64(0)) { $0 + $1.size }
+                CleanerLargeFilesFilterBar(
+                    availableFolders: availableFolders,
+                    filter: $largeFilesFilter,
+                    filteredCount: filteredCandidates.count,
+                    totalCount: result.candidates.count,
+                    filteredBytes: filteredBytes,
+                    compact: compact
+                )
+                if filteredCandidates.isEmpty {
+                    largeFilesFilteredEmptyNote(totalCount: result.candidates.count)
+                } else {
+                    largeFilesGroup(result, filteredCandidates: filteredCandidates)
+                }
             }
             largeFilesDenials(result)
             if result.cancelled {
@@ -1598,8 +1667,12 @@ struct CleanerView: View {
 
     /// The found rows under one header that starts collapsed and carries the
     /// count and the total size. Nothing inside is marked by the app.
-    private func largeFilesGroup(_ result: LargeFiles.SearchResult) -> some View {
-        VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
+    private func largeFilesGroup(
+        _ result: LargeFiles.SearchResult,
+        filteredCandidates: [LargeFiles.Candidate]
+    ) -> some View {
+        let groupBytes = filteredCandidates.reduce(Int64(0)) { $0 + $1.size }
+        return VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
             Button {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                     cleaner.largeFilesExpanded.toggle()
@@ -1613,7 +1686,7 @@ struct CleanerView: View {
                     VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
                         Text(l10n.s.largeFilesResultTitle).font(.hexa(.body))
                         Text(String(format: l10n.s.largeFilesGroupFormat,
-                                    result.candidates.count, Self.byteString(result.totalSize)))
+                                    filteredCandidates.count, Self.byteString(groupBytes)))
                             .font(.hexa(.label)).foregroundStyle(HexaTheme.fgSecondary)
                     }
                     Spacer()
@@ -1626,7 +1699,14 @@ struct CleanerView: View {
 
             if cleaner.largeFilesExpanded {
                 VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
-                    ForEach(result.candidates) { candidate in largeFilesRow(candidate) }
+                    Button(l10n.s.menuSelectAll) {
+                        largeFilesMarked.formUnion(filteredCandidates.map(\.id))
+                    }
+                    .buttonStyle(HexaActionButtonStyle())
+                    .controlSize(.small)
+                    .disabled(cleaner.largeFilesIsComputing || cleaner.largeFilesRemovalInFlight
+                              || filteredCandidates.allSatisfy { largeFilesMarked.contains($0.id) })
+                    ForEach(filteredCandidates) { candidate in largeFilesRow(candidate) }
                 }
                 .padding(.leading, HexaTheme.Spacing.m)
                 .transition(reduceMotion ? .identity : .opacity)
@@ -1668,6 +1748,28 @@ struct CleanerView: View {
                 .help(l10n.s.largeFilesQuickLook)
         }
         .padding(.vertical, HexaTheme.Spacing.xs)
+        .contextMenu {
+            Button(l10n.s.cleanerRevealInFinder) {
+                revealInFinder(candidate.url)
+            }
+            Button(l10n.s.largeFilesQuickLook) {
+                LargeFilesQuickLook.show(candidate.url)
+            }
+            Divider()
+            Button {
+                if cleaner.ignore(url: candidate.url) { largeFilesMarked.remove(candidate.id) }
+            } label: {
+                Label(
+                    FeatureStrings.cleanerManagement(l10n.language).ignoreInFutureScans,
+                    hexaIcon: "eye.slash"
+                )
+            }
+        }
+        .accessibilityAction(
+            named: Text(FeatureStrings.cleanerManagement(l10n.language).ignoreInFutureScans)
+        ) {
+            if cleaner.ignore(url: candidate.url) { largeFilesMarked.remove(candidate.id) }
+        }
     }
 
     /// What the confirmed batch did to each item. What failed is never written
@@ -1705,11 +1807,14 @@ struct CleanerView: View {
         HexaResultsFooter(
             contentPadding: compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.l,
             primaryTitle: l10n.s.largeFilesRemove,
-            primaryAction: { confirmingLargeFilesRemoval = true },
+            primaryAction: {
+                largeFilesPendingConfirmation = largeFilesMarkedCandidates
+                confirmingLargeFilesRemoval = true
+            },
             primaryDisabled: Self.largeFilesRemovalIsDisabled(
                 marked: largeFilesMarkedCandidates.count,
                 isComputing: cleaner.largeFilesIsComputing,
-                isRemovalPending: largeFilesRemovalPending),
+                isRemovalPending: cleaner.largeFilesRemovalInFlight),
             primaryControlSize: .large
         ) {
             Text(largeFilesSelectionSummary)
@@ -1722,30 +1827,29 @@ struct CleanerView: View {
     private var largeFilesSelectionSummary: String {
         String(format: l10n.s.largeFilesSelectedFormat,
                largeFilesMarkedCandidates.count,
-               cleaner.largeFiles?.candidates.count ?? 0,
+               filteredLargeFilesCandidates.count,
                Self.byteString(largeFilesMarkedCandidates.reduce(0) { $0 + $1.size }))
     }
 
     private var largeFilesConfirmationMessage: String {
         String(format: l10n.s.largeFilesConfirmMessageFormat,
-               largeFilesMarkedCandidates.count,
-               Self.byteString(largeFilesMarkedCandidates.reduce(0) { $0 + $1.size }))
+               largeFilesPendingConfirmation.count,
+               Self.byteString(largeFilesPendingConfirmation.reduce(0) { $0 + $1.size }))
     }
 
     /// Only what is marked, and only after the confirmation. The service reads
     /// the saved thresholds again and revalidates every item before its move.
     private func removeMarkedLargeFiles() {
-        let marked = Set(largeFilesMarkedCandidates.map(\.id))
-        // The flag is set only when the service will run the batch: a refusal
-        // with no batch behind it would hold the Trash and the search for good.
-        guard !marked.isEmpty, !cleaner.largeFilesIsComputing else { return }
-        largeFilesRemovalPending = true
-        cleaner.trashLargeFiles(ids: marked, confirmed: true)
-        largeFilesMarked = []
+        let reviewed = largeFilesPendingConfirmation
+        let marked = Set(reviewed.map(\.id))
+        largeFilesPendingConfirmation = []
+        guard !marked.isEmpty, !cleaner.largeFilesIsComputing, !cleaner.largeFilesRemovalInFlight else { return }
+        cleaner.trashLargeFiles(ids: marked, confirmed: true, reviewedCandidates: reviewed)
+        largeFilesMarked.subtract(marked)
     }
 
     private var largeFilesMarkedCandidates: [LargeFiles.Candidate] {
-        (cleaner.largeFiles?.candidates ?? []).filter { largeFilesMarked.contains($0.id) }
+        filteredLargeFilesCandidates.filter { largeFilesMarked.contains($0.id) }
     }
 
     private func largeFilesMarkBinding(_ candidate: LargeFiles.Candidate) -> Binding<Bool> {
@@ -1768,11 +1872,10 @@ struct CleanerView: View {
 
     /// Back only drops the route: the Cleaner's phase, its items and their
     /// selection were never touched, so it lands exactly where it was opened.
-    /// A batch still moving items keeps the Trash and the search held: its
-    /// report clears the flag, not the route.
     private func closeLargeFiles() {
         largeFilesOrigin = nil
         largeFilesMarked = []
+        largeFilesFilter = LargeFiles.Filter()
         cleaner.cancelLargeFiles()
     }
 
@@ -1794,6 +1897,39 @@ struct CleanerView: View {
         largeFilesDateFormatter.string(from: date)
     }
 
+    private var filteredLargeFilesCandidates: [LargeFiles.Candidate] {
+        guard let result = cleaner.largeFiles else { return [] }
+        return result.filtered(filter: largeFilesFilter)
+    }
+
+    private func largeFilesFilteredEmptyNote(totalCount: Int) -> some View {
+        let strings = FeatureStrings.cleanerSpaceAndModels(l10n.language)
+        return VStack(alignment: .leading, spacing: HexaTheme.Spacing.s) {
+            HexaStatusNote(
+                message: String(
+                    format: strings.filterCounterFormat,
+                    0,
+                    totalCount,
+                    Self.byteString(0)
+                ),
+                icon: "text.magnifyingglass",
+                tone: .neutral
+            )
+            if largeFilesFilter != LargeFiles.Filter() {
+                Button {
+                    largeFilesFilter = LargeFiles.Filter()
+                } label: {
+                    Label(strings.filterClearButton, hexaIcon: "xmark.circle.fill")
+                }
+                .buttonStyle(HexaActionButtonStyle())
+                .controlSize(.small)
+            }
+        }
+        .padding(HexaTheme.Spacing.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .hexaSectionCard(padded: false)
+    }
+
     private var resultsFooter: some View {
         HexaResultsFooter(
             contentPadding: compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.l,
@@ -1803,7 +1939,7 @@ struct CleanerView: View {
                                  Self.byteString(cleaner.selectedSize)),
             primaryAction: {
                 if cleaner.items.contains(where: { $0.category == .trash && $0.include }) {
-                    confirmingTrash = true
+                    pendingTrashConfirmation = Set(cleaner.items.filter(\.include).map(\.id))
                 } else {
                     cleaner.cleanSelected(escalate: true)
                 }
@@ -1816,14 +1952,112 @@ struct CleanerView: View {
                 .font(.hexa(.label))
                 .foregroundStyle(HexaTheme.fgSecondary)
         }
-        .alert(l10n.s.cleanerTrashConfirmTitle, isPresented: $confirmingTrash) {
+        .alert(l10n.s.cleanerTrashConfirmTitle,
+               isPresented: Binding(get: { pendingTrashConfirmation != nil },
+                                    set: { if !$0 { pendingTrashConfirmation = nil } }),
+               presenting: pendingTrashConfirmation) { reviewed in
             Button(l10n.s.uninstallerCancel, role: .cancel) {}
             Button(l10n.s.cleanerTrashConfirmButton, role: .destructive) {
-                cleaner.cleanSelected(escalate: true)
+                cleaner.cleanSelected(escalate: true, reviewedIDs: reviewed)
             }
-        } message: {
-            Text(l10n.s.cleanerTrashConfirmMessage)
+        } message: { _ in
+            Text(FeatureStrings.cleanerManagement(l10n.language).trashReviewedConfirmation)
         }
+    }
+
+    // MARK: Space map drilldown and local models
+
+    private var spaceDrilldownContent: some View {
+        CleanerSpaceDrilldownView(
+            stack: cleaner.spaceMapStack,
+            isComputing: cleaner.spaceDrilldownIsComputing,
+            compact: compact,
+            onBackToRoot: { cleaner.popSpaceMap(to: -1) },
+            onSelectLevel: { cleaner.popSpaceMap(to: $0) },
+            onDrillInto: { cleaner.drillInto($0) },
+            onRevealInFinder: { revealInFinder($0) },
+            onBridgeToCleaner: { bridgeToCleanerFromSpaceMap() },
+            onBridgeToLargeFiles: { bridgeToLargeFiles(topFolder: $0) },
+            onBridgeToLocalModels: { bridgeToLocalModels() },
+            onCancel: { cleaner.cancelSpaceInventory() },
+            denialReasonText: { spaceInventoryDenialReason($0) }
+        )
+    }
+
+    private func drillIntoSpaceFolder(_ url: URL) {
+        if !spaceMapOpen {
+            openSpaceMap()
+        }
+        cleaner.drillInto(url)
+    }
+
+    private func bridgeToCleanerFromSpaceMap() {
+        closeSpaceMap()
+    }
+
+    private func bridgeToLargeFiles(topFolder: String) {
+        closeSpaceMap()
+        largeFilesFilter = LargeFiles.Filter(topFolder: topFolder)
+        largeFilesMarked = []
+        largeFilesOrigin = cleaner.phase == .results ? .results : .idle
+        if cleaner.largeFiles == nil, !cleaner.largeFilesIsComputing {
+            startLargeFilesSearch()
+        }
+    }
+
+    private func bridgeToLocalModels() {
+        closeSpaceMap()
+        openLocalModels()
+    }
+
+    private var localModelsEntry: some View {
+        let strings = FeatureStrings.cleanerSpaceAndModels(l10n.language)
+        return VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
+            HStack(spacing: HexaTheme.Spacing.s) {
+                HexaIcons.image("cpu")
+                    .foregroundStyle(HexaTheme.fgSecondary)
+                Text(strings.localModelsEntryTitle)
+                    .font(.hexa(.body))
+                Spacer(minLength: HexaTheme.Spacing.s)
+                Button(strings.localModelsOpenButton) { openLocalModels() }
+                    .buttonStyle(HexaActionButtonStyle())
+            }
+            Text(strings.localModelsEntryCaption)
+                .hexaCaption()
+        }
+    }
+
+    private var localModelsScreen: some View {
+        CleanerLocalModelsView(
+            items: cleaner.localModels,
+            activeProviders: cleaner.localModelsActiveProviders,
+            failedProviders: cleaner.localModelsFailedProviders,
+            isComputing: cleaner.localModelsIsComputing,
+            hasCompletedDiscovery: cleaner.hasLocalModelDiscovery,
+            isRemoving: cleaner.localModelsRemovalInFlight,
+            removalResult: cleaner.localModelsRemovalResult,
+            compact: compact,
+            onBack: { closeLocalModels() },
+            onScan: { cleaner.discoverLocalModels() },
+            onCancelScan: { cleaner.cancelLocalModels() },
+            onToggleInclude: { id, include in
+                cleaner.setLocalModelInclude(include, for: id)
+            },
+            onRevealInFinder: { revealInFinder($0) },
+            onConfirmRemove: { cleaner.removeSelectedLocalModels(confirmed: true, reviewedItems: $0) }
+        )
+        .onDisappear {
+            cleaner.cancelLocalModels()
+        }
+    }
+
+    private func openLocalModels() {
+        localModelsOpen = true
+    }
+
+    private func closeLocalModels() {
+        localModelsOpen = false
+        cleaner.cancelLocalModels()
     }
 
     // MARK: Done
@@ -1848,7 +2082,10 @@ struct CleanerView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 340)
             }
-            if failed > 0 {
+            if !cleaner.failedItems.isEmpty {
+                CleanerFailureNote(items: cleaner.failedItems, compact: compact)
+                    .frame(maxWidth: compact ? 380 : 480)
+            } else if failed > 0 {
                 Text(l10n.s.uninstallerSomeFailed)
                     .font(.hexa(.label)).foregroundStyle(HexaTheme.statusWarning)
                     .multilineTextAlignment(.center)
@@ -1967,5 +2204,93 @@ final class LargeFilesQuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPa
 
     func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
         previewed as NSURL?
+    }
+}
+
+/// Interactive ranking row for the Space Map top folders, opening the
+/// read-only directory drilldown on click while preserving Finder reveal.
+private struct SpaceRankingRow: View {
+    let entry: SpaceMapEntry
+    let highlighted: Bool
+    let compact: Bool
+    let abbreviatedPath: String
+    let sizeText: String
+    let partialMark: String
+    let openLabel: String
+    let revealLabel: String
+    let onDrillInto: () -> Void
+    let onRevealInFinder: () -> Void
+
+    @FocusState private var isFocused: Bool
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: HexaTheme.Spacing.s) {
+            Button(action: onDrillInto) {
+                HStack(spacing: HexaTheme.Spacing.s) {
+                    HexaIcons.image("folder", size: HexaIconMetrics.label)
+                        .foregroundStyle(isHovered ? HexaTheme.fgPrimary : HexaTheme.fgSecondary)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
+                        Text(entry.url.lastPathComponent)
+                            .font(.hexa(.body))
+                            .foregroundStyle(HexaTheme.fgPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(abbreviatedPath)
+                            .font(.hexa(.label))
+                            .foregroundStyle(HexaTheme.fgTertiary)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+                    Spacer(minLength: HexaTheme.Spacing.xs)
+                    if entry.partial {
+                        Text(partialMark)
+                            .font(.hexa(.micro))
+                            .foregroundStyle(HexaTheme.statusWarning)
+                    }
+                    Text(sizeText)
+                        .font(.hexa(.label))
+                        .foregroundStyle(highlighted ? HexaTheme.statusWarning : HexaTheme.fgSecondary)
+                        .monospacedDigit()
+                    HexaIcons.image("chevron.right", size: HexaIconMetrics.small)
+                        .foregroundStyle(HexaTheme.fgTertiary)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, HexaTheme.Spacing.xs)
+                .padding(.vertical, HexaTheme.Spacing.xs)
+                .frame(
+                    maxWidth: .infinity,
+                    minHeight: compact ? HexaTheme.Density.rowCompact : HexaTheme.Density.rowStandard,
+                    alignment: .leading
+                )
+                .background {
+                    if isHovered {
+                        RoundedRectangle(cornerRadius: HexaTheme.Radius.control, style: .continuous)
+                            .fill(HexaTheme.selectionBg.opacity(0.5))
+                    }
+                }
+                .overlay {
+                    if isFocused {
+                        RoundedRectangle(cornerRadius: HexaTheme.Radius.control, style: .continuous)
+                            .strokeBorder(HexaTheme.focusRing, lineWidth: 2)
+                            .padding(HexaTheme.hairline)
+                    }
+                }
+                .contentShape(RoundedRectangle(cornerRadius: HexaTheme.Radius.control, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .focused($isFocused)
+            .onHover { isHovered = $0 }
+            .accessibilityLabel("\(openLabel): \(entry.url.lastPathComponent), \(sizeText)")
+
+            HexaIconButton(
+                icon: "folder",
+                label: revealLabel,
+                variant: .small,
+                action: onRevealInFinder
+            )
+            .help(revealLabel)
+        }
     }
 }

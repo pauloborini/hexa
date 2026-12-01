@@ -10,6 +10,7 @@ enum BrowserJunk {
     struct Target: Equatable, Hashable {
         let url: URL
         let identity: UninstallerSupport.FileIdentity?
+        var size: Int64 = 0
 
         init(url: URL, identity: UninstallerSupport.FileIdentity? = nil) {
             self.url = url
@@ -38,8 +39,6 @@ enum BrowserJunk {
         let rootURL: URL
         let cacheTargets: [Target]
         let siteDataTargets: [Target]
-        let cacheSize: Int64
-        let siteDataSize: Int64
         let accessPending: Bool
 
         init(id: String,
@@ -48,8 +47,6 @@ enum BrowserJunk {
              rootURL: URL,
              cacheTargets: [Target],
              siteDataTargets: [Target],
-             cacheSize: Int64,
-             siteDataSize: Int64,
              accessPending: Bool) {
             self.id = id
             self.displayName = displayName
@@ -57,10 +54,11 @@ enum BrowserJunk {
             self.rootURL = rootURL
             self.cacheTargets = cacheTargets
             self.siteDataTargets = siteDataTargets
-            self.cacheSize = cacheSize
-            self.siteDataSize = siteDataSize
             self.accessPending = accessPending
         }
+
+        var cacheSize: Int64 { cacheTargets.reduce(0) { $0 + $1.size } }
+        var siteDataSize: Int64 { siteDataTargets.reduce(0) { $0 + $1.size } }
     }
 
     struct Definition: Equatable {
@@ -249,11 +247,14 @@ enum BrowserJunk {
 
     /// Scans cache and site data targets for all installed browsers.
     static func scanItems(home: String = NSHomeDirectory(),
-                          fm: FileManager = .default) -> [BrowserScanResult] {
+                          fm: FileManager = .default,
+                          cancellation: CleanerSupport.ScanCancellation? = nil,
+                          shouldSkip: (URL) -> Bool = { _ in false }) -> [BrowserScanResult] {
         let homeURL = URL(fileURLWithPath: home)
         var results: [BrowserScanResult] = []
 
         for def in definitions {
+            if cancellation?.isCancelled == true { break }
             guard let resolved = resolveBrowser(def: def, homeURL: homeURL, fm: fm) else {
                 continue
             }
@@ -266,8 +267,6 @@ enum BrowserJunk {
                     rootURL: resolved.displayRootURL,
                     cacheTargets: [],
                     siteDataTargets: [],
-                    cacheSize: 0,
-                    siteDataSize: 0,
                     accessPending: true
                 ))
                 continue
@@ -324,15 +323,20 @@ enum BrowserJunk {
             }
 
             // Deduplicate targets by path
-            let uniqueCache = deduplicateTargets(cacheTargets)
-            let uniqueSiteData = deduplicateTargets(siteDataTargets)
+            func measuredTargets(_ targets: [Target]) -> [Target] {
+                deduplicateTargets(targets).compactMap { target in
+                    guard cancellation?.isCancelled != true, !shouldSkip(target.url) else { return nil }
+                    var measured = target
+                    measured.size = JunkCleaner.directorySize(of: target.url, fm: fm, cancellation: cancellation)
+                    return measured
+                }
+            }
+            let uniqueCache = measuredTargets(cacheTargets)
+            let uniqueSiteData = measuredTargets(siteDataTargets)
 
-            if uniqueCache.isEmpty && uniqueSiteData.isEmpty {
+            if cacheTargets.isEmpty && siteDataTargets.isEmpty {
                 continue
             }
-
-            let cacheSize = uniqueCache.reduce(0) { $0 + JunkCleaner.directorySize(of: $1.url, fm: fm) }
-            let siteDataSize = uniqueSiteData.reduce(0) { $0 + JunkCleaner.directorySize(of: $1.url, fm: fm) }
 
             results.append(BrowserScanResult(
                 id: def.id,
@@ -341,8 +345,6 @@ enum BrowserJunk {
                 rootURL: resolved.displayRootURL,
                 cacheTargets: uniqueCache,
                 siteDataTargets: uniqueSiteData,
-                cacheSize: cacheSize,
-                siteDataSize: siteDataSize,
                 accessPending: false
             ))
         }

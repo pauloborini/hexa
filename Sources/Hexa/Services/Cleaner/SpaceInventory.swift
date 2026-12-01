@@ -113,6 +113,155 @@ struct SpaceMap: Equatable {
     }
 }
 
+/// Read-only bridge hint telling which workflow owns a measured path in the
+/// directory drilldown. Never encodes a removal flag or destructive target.
+enum SpaceMapActionHint: Equatable {
+    case cleaner
+    case largeFiles(topFolder: String)
+    case localModels
+
+    /// Pure read-only classifier for a path under `home`.
+    /// Returns `nil` for symbolic links, informational/protected locations,
+    /// Hexa's own data, hidden paths outside known buckets, and paths outside `home`.
+    static func classify(_ url: URL, home: String = NSHomeDirectory(),
+                         isDirectory: Bool? = nil) -> SpaceMapActionHint? {
+        guard !UninstallerSupport.isSymbolicLink(url) else { return nil }
+
+        let homePath = canonicalPath(home)
+        let path = canonicalPath(url.path)
+        let homePrefix = homePath == "/" ? "/" : homePath + "/"
+        guard path.hasPrefix(homePrefix) else { return nil }
+
+        let relative = String(path.dropFirst(homePrefix.count))
+        guard !relative.isEmpty else { return nil }
+
+        if isReadOnlyExcluded(relative: relative) {
+            return nil
+        }
+        if isLocalModelLocation(relative: relative) {
+            return .localModels
+        }
+        if isCleanerLocation(relative: relative) {
+            return .cleaner
+        }
+        guard LargeFiles.exclusion(for: URL(fileURLWithPath: path),
+                                   home: URL(fileURLWithPath: homePath), values: nil) == nil,
+              let topFolder = LargeFiles.topFolder(
+                for: url, home: home,
+                includesTopLevelDirectory: isDirectory ?? ((try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true)
+              ) else { return nil }
+        return .largeFiles(topFolder: topFolder)
+    }
+
+    private static let readOnlyRelativeRoots: [String] = [
+        ".codex",
+        ".gemini",
+        "Library/Application Support/Cursor",
+        ".zcode/cli",
+        "Library/Application Support/Claude/vm_bundles",
+        "Library/Application Support/Claude/claude-code-sessions",
+        "Library/Developer/CoreSimulator/Devices",
+        // Own app data stays informational and is never surfaced as cleanable.
+        "Library/Application Support/hexa",
+        "Library/Application Support/Hexa",
+        "Library/Application Support/io.github.pauloborini.hexa",
+        "Library/Application Support/io.github.pauloborini.hexa.dev",
+        "Library/Caches/io.github.pauloborini.hexa",
+        "Library/Caches/io.github.pauloborini.hexa.dev",
+        "Library/Logs/io.github.pauloborini.hexa",
+        "Library/Logs/io.github.pauloborini.hexa.dev",
+        "Library/Containers/io.github.pauloborini.hexa",
+        "Library/Containers/io.github.pauloborini.hexa.dev",
+        "Library/Group Containers/io.github.pauloborini.hexa",
+        "Library/Group Containers/io.github.pauloborini.hexa.dev",
+        "Library/HTTPStorages/io.github.pauloborini.hexa",
+        "Library/HTTPStorages/io.github.pauloborini.hexa.dev",
+        "Library/Preferences/io.github.pauloborini.hexa.plist",
+        "Library/Preferences/io.github.pauloborini.hexa.dev.plist",
+        ".hexa",
+    ]
+
+    private static let localModelRelativeRoots: [String] = [
+        ".lmstudio",
+        ".ollama",
+        ".cache/huggingface",
+    ]
+
+    private static var cleanerRelativeRoots: [String] {
+        [
+            "Library/Caches",
+            "Library/Logs",
+            "Library/Application Support/MobileSync/Backup",
+            ".claude/projects",
+            ".Trash",
+        ]
+        + CleanerPolicy.developerJunkPaths.map { String($0.drop(while: { $0 == "/" })) }
+        + CleanerPolicy.packageCacheSubpaths
+    }
+
+    private static func isReadOnlyExcluded(relative: String) -> Bool {
+        readOnlyRelativeRoots.contains { isInside(relative, $0) }
+    }
+
+    private static func isLocalModelLocation(relative: String) -> Bool {
+        localModelRelativeRoots.contains { isInside(relative, $0) }
+    }
+
+    private static func isCleanerLocation(relative: String) -> Bool {
+        cleanerRelativeRoots.contains { isInside(relative, $0) }
+    }
+
+    private static func isInside(_ path: String, _ root: String) -> Bool {
+        path == root || path.hasPrefix(root + "/")
+    }
+
+    /// Normalizes root aliases (`/var`, `/tmp`, `/etc`) so paths yielded by
+    /// `FileManager` match unexpanded callers without resolving leaf symlinks.
+    private static func canonicalPath(_ path: String) -> String {
+        var value = URL(fileURLWithPath: path).standardizedFileURL.path
+        for alias in ["/var", "/tmp", "/etc"] {
+            if value == alias || value.hasPrefix(alias + "/") {
+                value = "/private" + value
+                break
+            }
+        }
+        while value.count > 1, value.hasSuffix("/") {
+            value.removeLast()
+        }
+        return value
+    }
+}
+
+/// One direct child (folder or regular file) measured during a directory
+/// drilldown. Strictly read-only: no selection flag and no removal path.
+struct SpaceDirectoryEntry: Identifiable, Equatable {
+    let url: URL
+    let size: Int64
+    /// True when a descendant refusal cut the child folder walk short.
+    let partial: Bool
+    let isDirectory: Bool
+    let actionHint: SpaceMapActionHint?
+
+    var id: String { url.path }
+}
+
+/// Snapshot of one on-demand directory drilldown: direct children sorted largest
+/// first, listing or descendant refusals, and cooperative cancellation state.
+struct SpaceDirectorySnapshot: Equatable {
+    let directory: URL
+    let entries: [SpaceDirectoryEntry]
+    let denials: [SpaceMapDenial]
+    let cancelled: Bool
+
+    var measuredTotal: Int64 { entries.reduce(0) { $0 + $1.size } }
+    var isEmpty: Bool { entries.isEmpty && denials.isEmpty }
+
+    /// The same directory snapshot marked as the result of a cancelled walk.
+    func markedCancelled() -> SpaceDirectorySnapshot {
+        SpaceDirectorySnapshot(directory: directory, entries: entries, denials: denials, cancelled: true)
+    }
+}
+
 /// The fixed locations the attended scan measures. Read-only: only metadata is
 /// read (allocated sizes and existence). Nothing inside a folder is opened, and
 /// no process runs to compute a row.
@@ -173,7 +322,8 @@ enum SpaceInventory {
         return Location.allCases.compactMap { location -> SpaceInventoryRow? in
             guard cancellation?.isCancelled != true else { return nil }
             let folder = url(for: location, home: home)
-            guard fm.fileExists(atPath: folder.path), !UninstallerSupport.isSymbolicLink(folder) else {
+            guard let physical = UninstallerSupport.physicalRemovalURL(folder),
+                  UninstallerSupport.resolvedExistingPath(physical.path) == physical.path else {
                 return nil
             }
             guard !claimed.contains(where: { overlaps($0, folder.path) }) else { return nil }
@@ -277,7 +427,10 @@ enum SpaceInventory {
     private static func folders(in container: URL, fm: FileManager = .default,
                                 cancellation: CleanerSupport.ScanCancellation? = nil,
                                 denials: inout [SpaceMapDenial]) -> [URL] {
-        guard cancellation?.isCancelled != true, fm.fileExists(atPath: container.path) else { return [] }
+        guard cancellation?.isCancelled != true,
+              let physical = UninstallerSupport.physicalRemovalURL(container),
+              UninstallerSupport.resolvedExistingPath(physical.path) == physical.path,
+              fm.fileExists(atPath: container.path) else { return [] }
         var failures: [SpaceMapDenial] = []
         guard let enumerator = fm.enumerator(
             at: container,
@@ -339,7 +492,8 @@ enum SpaceInventory {
             autoreleasepool { }
             if cancellation?.isCancelled == true { break }
             if UninstallerSupport.isSymbolicLink(item) {
-                enumerator.skipDescendants()
+                // `NSDirectoryEnumerator` never enters symlinks; calling `skipDescendants()`
+                // on a non-directory would leave the skip armed for the next sibling folder.
                 continue
             }
             let isDirectory = (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
@@ -386,5 +540,140 @@ enum SpaceInventory {
     private static func allocatedSize(_ url: URL) -> Int64 {
         let values = try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey])
         return Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0)
+    }
+
+    // MARK: - Directory drilldown
+
+    private static let directoryEntryResourceKeys: Set<URLResourceKey> = [
+        .isDirectoryKey, .isRegularFileKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey,
+    ]
+
+    /// Measures only the direct children (folders and regular files) of
+    /// `directory` on demand, sorted descending by allocated size. Symbolic
+    /// links and mount points on other devices are skipped, listing or
+    /// descendant refusals become `SpaceMapDenial`, and cooperative
+    /// cancellation stops the walk without publishing a truncated entry.
+    static func measureDirectory(_ directory: URL,
+                                 home: String = NSHomeDirectory(),
+                                 cancellation: CleanerSupport.ScanCancellation? = nil,
+                                 onProgress: ((SpaceDirectorySnapshot) -> Void)? = nil) -> SpaceDirectorySnapshot {
+        func isCancelled() -> Bool { cancellation?.isCancelled == true }
+
+        var entries: [SpaceDirectoryEntry] = []
+        var denials: [SpaceMapDenial] = []
+        var listingFailures: [SpaceMapDenial] = []
+        var lastPublication: UInt64?
+
+        func snapshot() -> SpaceDirectorySnapshot {
+            SpaceDirectorySnapshot(
+                directory: directory,
+                entries: entries.sorted { $0.size > $1.size },
+                denials: denials + listingFailures,
+                cancelled: isCancelled()
+            )
+        }
+
+        guard !isCancelled() else { return snapshot() }
+        guard let physical = UninstallerSupport.physicalRemovalURL(directory),
+              UninstallerSupport.resolvedExistingPath(physical.path) == physical.path,
+              !UninstallerSupport.isSymbolicLink(directory) else {
+            denials.append(SpaceMapDenial(url: directory, reason: .unavailable))
+            return snapshot()
+        }
+
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: directory.path, isDirectory: &isDir),
+              isDir.boolValue,
+              let rootDevice = device(of: directory) else {
+            denials.append(SpaceMapDenial(url: directory, reason: directoryAccessDenialReason(at: directory)))
+            return snapshot()
+        }
+
+        guard let enumerator = fm.enumerator(
+            at: directory,
+            includingPropertiesForKeys: Array(directoryEntryResourceKeys),
+            options: [.skipsSubdirectoryDescendants],
+            errorHandler: { failed, error in
+                if cancellation?.isCancelled == true { return false }
+                listingFailures.append(SpaceMapDenial(url: failed, reason: reason(for: error)))
+                return true
+            }) else {
+            denials.append(SpaceMapDenial(url: directory, reason: .unavailable))
+            return snapshot()
+        }
+
+        for case let child as URL in enumerator {
+            autoreleasepool { }
+            if isCancelled() { break }
+            if UninstallerSupport.isSymbolicLink(child) { continue }
+
+            let values = try? child.resourceValues(forKeys: directoryEntryResourceKeys)
+            let childIsDirectory: Bool
+            if let flag = values?.isDirectory {
+                childIsDirectory = flag
+            } else {
+                var childIsDirObjC: ObjCBool = false
+                guard fm.fileExists(atPath: child.path, isDirectory: &childIsDirObjC) else {
+                    denials.append(SpaceMapDenial(url: child, reason: .unavailable))
+                    continue
+                }
+                childIsDirectory = childIsDirObjC.boolValue
+            }
+
+            if childIsDirectory {
+                guard let childDevice = device(of: child) else {
+                    denials.append(SpaceMapDenial(url: child, reason: .unavailable))
+                    continue
+                }
+                guard childDevice == rootDevice else { continue }
+                let measured = measuredSize(of: child, fm: fm, cancellation: cancellation)
+                // A size cut short by cancellation must never publish a partial entry.
+                guard !isCancelled() else { break }
+                entries.append(SpaceDirectoryEntry(
+                    url: child,
+                    size: measured.size,
+                    partial: !measured.denials.isEmpty,
+                    isDirectory: true,
+                    actionHint: SpaceMapActionHint.classify(child, home: home, isDirectory: childIsDirectory)
+                ))
+                denials.append(contentsOf: measured.denials)
+            } else {
+                let isRegular: Bool
+                if let flag = values?.isRegularFile {
+                    isRegular = flag
+                } else {
+                    var info = stat()
+                    isRegular = lstat(child.path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFREG
+                }
+                guard isRegular else { continue }
+                let size = allocatedSize(child)
+                guard !isCancelled() else { break }
+                entries.append(SpaceDirectoryEntry(
+                    url: child,
+                    size: size,
+                    partial: false,
+                    isDirectory: false,
+                    actionHint: SpaceMapActionHint.classify(child, home: home, isDirectory: childIsDirectory)
+                ))
+            }
+            // Large directories can have thousands of direct children.
+            // Keep the first update immediate and bound intermediate sorts and UI work.
+            let now = DispatchTime.now().uptimeNanoseconds
+            if let onProgress, lastPublication.map({ now - $0 >= 100_000_000 }) != false {
+                onProgress(snapshot())
+                lastPublication = now
+            }
+        }
+
+        return snapshot()
+    }
+
+    private static func directoryAccessDenialReason(at url: URL) -> SpaceMapDenial.Reason {
+        var info = stat()
+        if stat(url.path, &info) != 0, errno == EACCES || errno == EPERM {
+            return .accessDenied
+        }
+        return .unavailable
     }
 }
