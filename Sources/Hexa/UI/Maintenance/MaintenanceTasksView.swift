@@ -35,7 +35,7 @@ struct MaintenanceTasksView: View {
             Button(l10n.s.uninstallerCancel, role: .cancel) {}
             Button(strings.executeButton, role: .destructive) {
                 if run.batch {
-                    service.runSelected()
+                    service.runSelected(confirmedTasks: run.tasks)
                 } else if let id = run.tasks.first {
                     service.runTask(id)
                 }
@@ -52,7 +52,7 @@ struct MaintenanceTasksView: View {
         if tasks.contains(where: \.isDestructive) {
             pendingRun = PendingRun(tasks: tasks, batch: batch)
         } else if batch {
-            service.runSelected()
+            service.runSelected(confirmedTasks: tasks)
         } else if let id = tasks.first {
             service.runTask(id)
         }

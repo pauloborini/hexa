@@ -145,6 +145,7 @@ final class MaintenanceTasksService: ObservableObject {
     func reanalyze() {
         guard !isRunning else { return }
         resetItems()
+        refreshHistory()
         refreshLocalSnapshots()
         lastAnalysis = Date()
     }
@@ -164,18 +165,11 @@ final class MaintenanceTasksService: ObservableObject {
         // A reanalysis keeps the snapshot count on screen until the new reading lands.
         let previousDetail = items.first(where: { $0.id == .freePurgeable })?.detail
         items = tasks.map { id in
-            var item = MaintenanceTaskItem(
+            MaintenanceTaskItem(
                 id: id,
                 isSelected: !id.isDestructive,
                 detail: id == .freePurgeable ? previousDetail : nil
             )
-            if let entry = historyStore.lastRun(for: id) {
-                item.lastRunAt = entry.timestamp
-                item.lastRunOutcome = MaintenanceTaskStatus(historyOutcomeString: entry.maintenanceOutcome)
-                item.removedSnapshotsCount = entry.removedCount
-                item.freedBytes = entry.freedBytes
-            }
-            return item
         }
     }
 
@@ -376,9 +370,15 @@ final class MaintenanceTasksService: ObservableObject {
     }
 
     /// Executa todas as tarefas selecionadas sequencialmente sob demanda.
-    func runSelected() {
+    func runSelected(confirmedTasks: [MaintenanceTaskID]? = nil) {
         guard !isRunning else { return }
-        let selectedIDs = items.filter(\.isSelected).map(\.id)
+        let selectedIDs: [MaintenanceTaskID]
+        if let confirmedTasks {
+            let confirmed = Set(confirmedTasks)
+            selectedIDs = items.map(\.id).filter(confirmed.contains)
+        } else {
+            selectedIDs = items.filter(\.isSelected).map(\.id)
+        }
         guard !selectedIDs.isEmpty else { return }
         let language = L10n.shared.language
 
