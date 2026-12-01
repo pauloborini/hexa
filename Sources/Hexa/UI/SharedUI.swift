@@ -109,6 +109,7 @@ struct UninstallFailureNote: View {
 
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
+    @State private var showRemaining = false
 
     private static let namesShown = 4
 
@@ -118,18 +119,20 @@ struct UninstallFailureNote: View {
                 .font(.hexa(.label))
                 .foregroundStyle(HexaTheme.statusWarning)
                 .fixedSize(horizontal: false, vertical: true)
-            ForEach(items.prefix(Self.namesShown)) { item in
-                Text(item.name)
-                    .font(.hexa(.label))
-                    .foregroundStyle(HexaTheme.fgSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
+            ForEach(items.prefix(Self.namesShown), content: failureRow)
             if items.count > Self.namesShown {
-                Text(String(format: l10n.s.uninstallerFailedMoreFormat,
-                            items.count - Self.namesShown))
-                    .font(.hexa(.label))
-                    .foregroundStyle(HexaTheme.fgTertiary)
+                HexaDisclosure(isExpanded: $showRemaining, indentsContent: false) {
+                    Text(String(format: l10n.s.uninstallerFailedMoreFormat, items.count - Self.namesShown))
+                        .hexaCaption()
+                } content: {
+                    OverlayScrollView {
+                        VStack(alignment: .leading, spacing: HexaTheme.Spacing.s) {
+                            ForEach(items.dropFirst(Self.namesShown), content: failureRow)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(height: HexaTheme.Density.rowStandard * 3)
+                }
             }
             if !permissions.fullDiskAccess,
                UninstallerSupport.failureNeedsFullDiskAccess(paths: items.map(\.url.path)) {
@@ -137,6 +140,35 @@ struct UninstallFailureNote: View {
             }
         }
     }
+
+    private func failureRow(_ item: AppUninstaller.Leftover) -> some View {
+        VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
+            Text(item.name)
+                .font(.hexa(.label))
+                .foregroundStyle(HexaTheme.fgPrimary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if let reason = item.removalFailureReason {
+                Text(failureText(reason))
+                    .hexaCaption()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func failureText(_ reason: AppUninstaller.RemovalFailureReason) -> String {
+        let cleanerStrings = FeatureStrings.cleanerManagement(l10n.language)
+        let strings = FeatureStrings.uninstallerEvidence(l10n.language)
+        switch reason {
+        case .safetyGuard: return cleanerStrings.failureReasonSafetyGuard
+        case .serviceNotUnloaded: return strings.serviceNotUnloaded
+        case .leftoversRemain: return strings.leftoversRemain
+        case .moveFailed: return cleanerStrings.failureReasonMoveFailed
+        case .finderNotRemoved: return cleanerStrings.failureReasonFinderFailed
+        }
+    }
+
 }
 
 /// Translucent HUD material behind floating panels (the switcher, the

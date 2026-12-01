@@ -321,6 +321,31 @@ enum UninstallerSupport {
         return url.standardizedFileURL
     }
 
+    /// Returns the physical spelling of an existing path, including macOS's private roots.
+    static func resolvedExistingPath(_ path: String) -> String? {
+        guard let resolved = realpath(path, nil) else { return nil }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+
+    /// Allows missing directories to be created, but refuses any existing
+    /// non-directory component along the path, including symbolic links.
+    static func isSafeDirectoryLocation(_ url: URL) -> Bool {
+        guard url.isFileURL, let physical = physicalRemovalURL(url) else { return false }
+        var current = physical
+        while true {
+            var info = stat()
+            if lstat(current.path, &info) == 0 {
+                guard (info.st_mode & S_IFMT) == S_IFDIR else { return false }
+            } else if errno != ENOENT {
+                return false
+            }
+            let parent = current.deletingLastPathComponent()
+            if parent.path == current.path { return true }
+            current = parent
+        }
+    }
+
     /// Opens every component without following links, including ancestors above scan roots.
     /// The descriptor pins the selected object for any flag mutation.
     static func openRemovalObject(_ url: URL, allowUserLock: Bool) -> Int32? {

@@ -17,6 +17,11 @@ struct PanelUninstallerView: View {
     @State private var pendingHomebrewRemoval: AppUninstaller.HomebrewRemovalConfirmation?
     @State private var pendingQuitNames: [String] = []
     @State private var showHomebrewDetails = false
+    @State private var showRecentHistory = false
+
+    private var evidenceStrings: UninstallerEvidenceFeatureStrings {
+        FeatureStrings.uninstallerEvidence(l10n.language)
+    }
 
     var onClose: () -> Void
 
@@ -32,7 +37,10 @@ struct PanelUninstallerView: View {
             }
             return selected
         } isTargeted: { dropTargeted = $0 }
-        .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }
+        .onAppear {
+            PanelInteractionState.shared.viewKeepsPopoverOpen = true
+            uninstaller.refreshHistory()
+        }
         .onDisappear {
             PanelInteractionState.shared.viewKeepsPopoverOpen = false
             dismissHomebrewRemovalConfirmation()
@@ -154,8 +162,78 @@ struct PanelUninstallerView: View {
             if !permissions.fullDiskAccess {
                 FullDiskAccessNote(compact: true)
             }
+
+            if !uninstaller.recentHistory.isEmpty {
+                HairlineDivider()
+                recentHistorySection
+            }
         }
         .panelCard()
+    }
+
+    private var recentHistorySection: some View {
+        HexaDisclosure(isExpanded: $showRecentHistory) {
+            HStack(spacing: HexaTheme.Spacing.xs) {
+                HexaIcons.image("clock.arrow.circlepath", size: HexaIconMetrics.label)
+                    .foregroundStyle(HexaTheme.fgSecondary)
+                Text(evidenceStrings.recentHistoryTitle)
+                    .font(.hexa(.label))
+                    .foregroundStyle(HexaTheme.fgSecondary)
+                    .lineLimit(1)
+                Text("\(uninstaller.recentHistory.count)")
+                    .font(.hexa(.micro))
+                    .foregroundStyle(HexaTheme.fgTertiary)
+                    .monospacedDigit()
+            }
+            .accessibilityLabel(evidenceStrings.recentHistoryTitle)
+        } content: {
+            VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
+                ForEach(Array(uninstaller.recentHistory.prefix(5).enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 {
+                        HairlineDivider()
+                    }
+                    historyRow(entry)
+                }
+                HStack {
+                    Spacer(minLength: 0)
+                    Button(evidenceStrings.clearHistoryButton) {
+                        uninstaller.clearHistory()
+                    }
+                    .buttonStyle(HexaActionButtonStyle())
+                    .controlSize(.small)
+                    .accessibilityLabel(evidenceStrings.clearHistoryButton)
+                }
+                .padding(.top, HexaTheme.Spacing.xs)
+            }
+        }
+    }
+
+    private func historyRow(_ entry: OperationHistoryEntry) -> some View {
+        VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: HexaTheme.Spacing.xs) {
+                Text(entry.title)
+                    .font(.hexa(.label))
+                    .foregroundStyle(HexaTheme.fgPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
+                Text(AppUninstaller.relativeTimestamp(for: entry.timestamp, language: l10n.language))
+                    .font(.hexa(.label))
+                    .foregroundStyle(HexaTheme.fgTertiary)
+                    .lineLimit(1)
+            }
+            Text(evidenceStrings.historySummary(
+                removedCount: entry.removedCount,
+                movedBytes: entry.movedBytes,
+                freedBytes: entry.freedBytes,
+                failedCount: entry.failedCount
+            ))
+                .font(.hexa(.label))
+                .foregroundStyle(HexaTheme.fgSecondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .padding(.vertical, HexaTheme.Spacing.xs)
     }
 
     private var appPickerState: some View {
@@ -297,10 +375,12 @@ struct PanelUninstallerView: View {
     }
 
     private func row(_ item: AppUninstaller.Leftover) -> some View {
-        HStack(spacing: HexaTheme.Spacing.s) {
+        let evidence = AppUninstaller.formattedEvidence(for: item, strings: evidenceStrings)
+        return HStack(spacing: HexaTheme.Spacing.s) {
             Toggle("", isOn: includeBinding(item))
                 .labelsHidden()
                 .toggleStyle(.checkbox)
+                .accessibilityLabel(item.name)
             Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
                 .resizable()
                 .frame(width: 17, height: 17)
@@ -324,6 +404,12 @@ struct PanelUninstallerView: View {
                         .truncationMode(.head)
                 }
                 .font(.hexa(.label))
+                Text(evidence)
+                    .font(.hexa(.label))
+                    .foregroundStyle(HexaTheme.fgSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(evidence)
                 if UninstallerSupport.isHiddenHomeRoot(item.url, home: NSHomeDirectory()) {
                     Text(l10n.s.uninstallerHiddenHomeLegend)
                         .font(.hexa(.label))
