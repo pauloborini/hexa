@@ -351,6 +351,7 @@ private struct DrilldownEntryRow: View {
             HStack(spacing: HexaTheme.Spacing.s) {
                 HexaIcons.image("doc.text", size: HexaIconMetrics.label)
                     .foregroundStyle(HexaTheme.fgSecondary)
+                    .accessibilityHidden(true)
                 Text(displayName)
                     .font(.hexa(.body))
                     .foregroundStyle(HexaTheme.fgPrimary)

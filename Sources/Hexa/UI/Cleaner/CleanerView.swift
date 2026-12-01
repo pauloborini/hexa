@@ -39,7 +39,7 @@ struct CleanerView: View {
     @State private var expandedGroups: Set<DisplayGroup.ID> = []
     /// Emptying the Trash is the Cleaner's one permanent action, so a clean
     /// that includes it asks first.
-    @State private var confirmingTrash = false
+    @State private var pendingTrashConfirmation: Set<UUID>?
     /// Where the large and old files list was opened from. Nil means the
     /// Cleaner itself is on screen. The route is view only: the Cleaner's
     /// phase, its items and their selection are never reset by opening or
@@ -48,10 +48,7 @@ struct CleanerView: View {
     /// Marked rows of the list. Empty when the list opens and after every
     /// search: nothing is ever marked for the user.
     @State private var largeFilesMarked: Set<String> = []
-    /// True from the confirmation until the batch reports back, so a second
-    /// click on the Trash, and a new search, are held instead of silently
-    /// dropped. Closing the list does not clear it: the batch still runs.
-    @State private var largeFilesRemovalPending = false
+    @State private var largeFilesPendingConfirmation: [LargeFiles.Candidate] = []
     @State private var confirmingLargeFilesRemoval = false
     /// Whether the space map is open from the idle screen. Like the list's route
     /// it is view only: opening it measures nothing, and leaving it stops only
@@ -88,12 +85,6 @@ struct CleanerView: View {
                     cleaner.cancelLargeFiles()
                     cleaner.cancelLocalModels()
                 }
-            }
-            // Every delivered report ends the batch, even one equal to the report
-            // before it, which a change of the value would miss. The first value
-            // is the report already published, so it is dropped.
-            .onReceive(cleaner.$largeFilesRemoval.dropFirst()) { report in
-                if report != nil { largeFilesRemovalPending = false }
             }
     }
 
@@ -579,15 +570,15 @@ struct CleanerView: View {
         return [0] + choices
     }
 
-    /// How old an untouched screenshot must be to be listed, or off. The
-    /// Settings page explains it; the panel keeps it to one line.
+    /// How old an untouched screenshot must be to be listed, or off. The Settings page carries the explanation.
     private var screenshotsCard: some View {
         VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
             HStack(spacing: HexaTheme.Spacing.s) {
                 HexaIcons.image("camera.viewfinder").foregroundStyle(HexaTheme.fgSecondary)
                 Text(l10n.s.cleanerCatScreenshots)
                     .font(.hexa(.body))
-                Spacer()
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: HexaTheme.Spacing.s)
                 Picker("", selection: $screenshotAgeDays) {
                     ForEach(screenshotAgeChoices, id: \.self) { days in
                         Text(days == 0
@@ -597,6 +588,7 @@ struct CleanerView: View {
                     }
                 }
                 .labelsHidden()
+                .accessibilityLabel(l10n.s.cleanerCatScreenshots)
                 .fixedSize()
             }
             if !compact {
@@ -1587,8 +1579,8 @@ struct CleanerView: View {
         HStack(spacing: HexaTheme.Spacing.s) {
             Button(l10n.s.largeFilesSearch) { startLargeFilesSearch() }
                 .buttonStyle(HexaActionButtonStyle())
-                .disabled(cleaner.largeFilesIsComputing || largeFilesRemovalPending)
-            if cleaner.largeFilesIsComputing || largeFilesRemovalPending {
+                .disabled(cleaner.largeFilesIsComputing || cleaner.largeFilesRemovalInFlight)
+            if cleaner.largeFilesIsComputing || cleaner.largeFilesRemovalInFlight {
                 ProgressView()
                     .controlSize(.small)
                     .accessibilityLabel(l10n.s.loadingMessage)
@@ -1707,6 +1699,13 @@ struct CleanerView: View {
 
             if cleaner.largeFilesExpanded {
                 VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
+                    Button(l10n.s.menuSelectAll) {
+                        largeFilesMarked.formUnion(filteredCandidates.map(\.id))
+                    }
+                    .buttonStyle(HexaActionButtonStyle())
+                    .controlSize(.small)
+                    .disabled(cleaner.largeFilesIsComputing || cleaner.largeFilesRemovalInFlight
+                              || filteredCandidates.allSatisfy { largeFilesMarked.contains($0.id) })
                     ForEach(filteredCandidates) { candidate in largeFilesRow(candidate) }
                 }
                 .padding(.leading, HexaTheme.Spacing.m)
@@ -1758,8 +1757,7 @@ struct CleanerView: View {
             }
             Divider()
             Button {
-                largeFilesMarked.remove(candidate.id)
-                cleaner.ignore(url: candidate.url)
+                if cleaner.ignore(url: candidate.url) { largeFilesMarked.remove(candidate.id) }
             } label: {
                 Label(
                     FeatureStrings.cleanerManagement(l10n.language).ignoreInFutureScans,
@@ -1770,8 +1768,7 @@ struct CleanerView: View {
         .accessibilityAction(
             named: Text(FeatureStrings.cleanerManagement(l10n.language).ignoreInFutureScans)
         ) {
-            largeFilesMarked.remove(candidate.id)
-            cleaner.ignore(url: candidate.url)
+            if cleaner.ignore(url: candidate.url) { largeFilesMarked.remove(candidate.id) }
         }
     }
 
@@ -1810,11 +1807,14 @@ struct CleanerView: View {
         HexaResultsFooter(
             contentPadding: compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.l,
             primaryTitle: l10n.s.largeFilesRemove,
-            primaryAction: { confirmingLargeFilesRemoval = true },
+            primaryAction: {
+                largeFilesPendingConfirmation = largeFilesMarkedCandidates
+                confirmingLargeFilesRemoval = true
+            },
             primaryDisabled: Self.largeFilesRemovalIsDisabled(
                 marked: largeFilesMarkedCandidates.count,
                 isComputing: cleaner.largeFilesIsComputing,
-                isRemovalPending: largeFilesRemovalPending),
+                isRemovalPending: cleaner.largeFilesRemovalInFlight),
             primaryControlSize: .large
         ) {
             Text(largeFilesSelectionSummary)
@@ -1833,20 +1833,19 @@ struct CleanerView: View {
 
     private var largeFilesConfirmationMessage: String {
         String(format: l10n.s.largeFilesConfirmMessageFormat,
-               largeFilesMarkedCandidates.count,
-               Self.byteString(largeFilesMarkedCandidates.reduce(0) { $0 + $1.size }))
+               largeFilesPendingConfirmation.count,
+               Self.byteString(largeFilesPendingConfirmation.reduce(0) { $0 + $1.size }))
     }
 
     /// Only what is marked, and only after the confirmation. The service reads
     /// the saved thresholds again and revalidates every item before its move.
     private func removeMarkedLargeFiles() {
-        let marked = Set(largeFilesMarkedCandidates.map(\.id))
-        // The flag is set only when the service will run the batch: a refusal
-        // with no batch behind it would hold the Trash and the search for good.
-        guard !marked.isEmpty, !cleaner.largeFilesIsComputing else { return }
-        largeFilesRemovalPending = true
-        cleaner.trashLargeFiles(ids: marked, confirmed: true)
-        largeFilesMarked = []
+        let reviewed = largeFilesPendingConfirmation
+        let marked = Set(reviewed.map(\.id))
+        largeFilesPendingConfirmation = []
+        guard !marked.isEmpty, !cleaner.largeFilesIsComputing, !cleaner.largeFilesRemovalInFlight else { return }
+        cleaner.trashLargeFiles(ids: marked, confirmed: true, reviewedCandidates: reviewed)
+        largeFilesMarked.subtract(marked)
     }
 
     private var largeFilesMarkedCandidates: [LargeFiles.Candidate] {
@@ -1873,8 +1872,6 @@ struct CleanerView: View {
 
     /// Back only drops the route: the Cleaner's phase, its items and their
     /// selection were never touched, so it lands exactly where it was opened.
-    /// A batch still moving items keeps the Trash and the search held: its
-    /// report clears the flag, not the route.
     private func closeLargeFiles() {
         largeFilesOrigin = nil
         largeFilesMarked = []
@@ -1942,7 +1939,7 @@ struct CleanerView: View {
                                  Self.byteString(cleaner.selectedSize)),
             primaryAction: {
                 if cleaner.items.contains(where: { $0.category == .trash && $0.include }) {
-                    confirmingTrash = true
+                    pendingTrashConfirmation = Set(cleaner.items.filter(\.include).map(\.id))
                 } else {
                     cleaner.cleanSelected(escalate: true)
                 }
@@ -1955,13 +1952,16 @@ struct CleanerView: View {
                 .font(.hexa(.label))
                 .foregroundStyle(HexaTheme.fgSecondary)
         }
-        .alert(l10n.s.cleanerTrashConfirmTitle, isPresented: $confirmingTrash) {
+        .alert(l10n.s.cleanerTrashConfirmTitle,
+               isPresented: Binding(get: { pendingTrashConfirmation != nil },
+                                    set: { if !$0 { pendingTrashConfirmation = nil } }),
+               presenting: pendingTrashConfirmation) { reviewed in
             Button(l10n.s.uninstallerCancel, role: .cancel) {}
             Button(l10n.s.cleanerTrashConfirmButton, role: .destructive) {
-                cleaner.cleanSelected(escalate: true)
+                cleaner.cleanSelected(escalate: true, reviewedIDs: reviewed)
             }
-        } message: {
-            Text(l10n.s.cleanerTrashConfirmMessage)
+        } message: { _ in
+            Text(FeatureStrings.cleanerManagement(l10n.language).trashReviewedConfirmation)
         }
     }
 
@@ -2033,6 +2033,7 @@ struct CleanerView: View {
             activeProviders: cleaner.localModelsActiveProviders,
             failedProviders: cleaner.localModelsFailedProviders,
             isComputing: cleaner.localModelsIsComputing,
+            hasCompletedDiscovery: cleaner.hasLocalModelDiscovery,
             isRemoving: cleaner.localModelsRemovalInFlight,
             removalResult: cleaner.localModelsRemovalResult,
             compact: compact,
@@ -2043,7 +2044,7 @@ struct CleanerView: View {
                 cleaner.setLocalModelInclude(include, for: id)
             },
             onRevealInFinder: { revealInFinder($0) },
-            onConfirmRemove: { cleaner.removeSelectedLocalModels(confirmed: true) }
+            onConfirmRemove: { cleaner.removeSelectedLocalModels(confirmed: true, reviewedItems: $0) }
         )
         .onDisappear {
             cleaner.cancelLocalModels()

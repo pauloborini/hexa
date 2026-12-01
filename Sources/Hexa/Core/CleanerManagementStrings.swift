@@ -23,6 +23,8 @@ struct CleanerManagementFeatureStrings {
     let historySourceLargeFiles: String
     let historySourceLocalModels: String
     let historyMovedFormat: String
+    let historyFreedFormat: String
+    let trashReviewedConfirmation: String
     let historyRemovedCountFormat: String
     let historyFailedCountFormat: String
     let historyNoBytesLabel: String
@@ -65,12 +67,18 @@ struct CleanerManagementFeatureStrings {
         freedBytes: Int64?,
         failedCount: Int?
     ) -> String {
-        let totalBytes = max(0, max(0, movedBytes ?? 0) + max(0, freedBytes ?? 0))
+        let moved = max(0, movedBytes ?? 0)
+        let freed = max(0, freedBytes ?? 0)
         var parts: [String] = []
-        if totalBytes > 0 {
-            let sizeText = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
+        if moved > 0 {
+            let sizeText = ByteCountFormatter.string(fromByteCount: moved, countStyle: .file)
             parts.append(String(format: historyMovedFormat, sizeText))
-        } else {
+        }
+        if freed > 0 {
+            let sizeText = ByteCountFormatter.string(fromByteCount: freed, countStyle: .file)
+            parts.append(String(format: historyFreedFormat, sizeText))
+        }
+        if parts.isEmpty {
             parts.append(historyNoBytesLabel)
         }
         let removed = max(0, removedCount ?? 0)
@@ -124,6 +132,8 @@ extension CleanerManagementFeatureStrings {
         historySourceLargeFiles: "Large files",
         historySourceLocalModels: "Local AI models",
         historyMovedFormat: "Moved: %@",
+        historyFreedFormat: "Permanently freed: %@",
+        trashReviewedConfirmation: "Trash items included in this review will be permanently deleted. Ignored items and items added after the scan will stay in the Trash.",
         historyRemovedCountFormat: "Removed: %d",
         historyFailedCountFormat: "Failed: %d",
         historyNoBytesLabel: "No bytes moved",
@@ -155,6 +165,8 @@ extension CleanerManagementFeatureStrings {
         historySourceLargeFiles: "Arquivos grandes",
         historySourceLocalModels: "Modelos de IA locais",
         historyMovedFormat: "Movidos: %@",
+        historyFreedFormat: "Liberados permanentemente: %@",
+        trashReviewedConfirmation: "Os itens da Lixeira incluídos nesta revisão serão apagados permanentemente. Os itens ignorados ou adicionados após a varredura ficam na Lixeira.",
         historyRemovedCountFormat: "Removidos: %d",
         historyFailedCountFormat: "Falhas: %d",
         historyNoBytesLabel: "Nenhum byte movido",
@@ -186,6 +198,8 @@ extension CleanerManagementFeatureStrings {
         historySourceLargeFiles: "Archivos grandes",
         historySourceLocalModels: "Modelos de IA locales",
         historyMovedFormat: "Movidos: %@",
+        historyFreedFormat: "Liberado de forma permanente: %@",
+        trashReviewedConfirmation: "Los elementos de la papelera incluidos en esta revisión se eliminarán permanentemente. Los elementos ignorados o añadidos después del análisis permanecerán en la papelera.",
         historyRemovedCountFormat: "Eliminados: %d",
         historyFailedCountFormat: "Errores: %d",
         historyNoBytesLabel: "Sin bytes movidos",
@@ -217,6 +231,8 @@ extension CleanerManagementFeatureStrings {
         historySourceLargeFiles: "Fichiers volumineux",
         historySourceLocalModels: "Modèles d’IA locaux",
         historyMovedFormat: "Déplacés : %@",
+        historyFreedFormat: "Libéré définitivement : %@",
+        trashReviewedConfirmation: "Les éléments de la corbeille inclus dans cette vérification seront supprimés définitivement. Les éléments ignorés ou ajoutés après l’analyse resteront dans la corbeille.",
         historyRemovedCountFormat: "Supprimés : %d",
         historyFailedCountFormat: "Échecs : %d",
         historyNoBytesLabel: "Aucun octet déplacé",
@@ -248,6 +264,8 @@ extension CleanerManagementFeatureStrings {
         historySourceLargeFiles: "Große Dateien",
         historySourceLocalModels: "Lokale KI-Modelle",
         historyMovedFormat: "Bewegt: %@",
+        historyFreedFormat: "Dauerhaft freigegeben: %@",
+        trashReviewedConfirmation: "Die geprüften Objekte im Papierkorb werden dauerhaft gelöscht. Ignorierte oder nach dem Scan hinzugefügte Objekte bleiben im Papierkorb.",
         historyRemovedCountFormat: "Entfernt: %d",
         historyFailedCountFormat: "Fehlgeschlagen: %d",
         historyNoBytesLabel: "Keine Bytes bewegt",
@@ -279,6 +297,8 @@ extension CleanerManagementFeatureStrings {
         historySourceLargeFiles: "File di grandi dimensioni",
         historySourceLocalModels: "Modelli IA locali",
         historyMovedFormat: "Spostati: %@",
+        historyFreedFormat: "Liberati definitivamente: %@",
+        trashReviewedConfirmation: "Gli elementi del Cestino inclusi in questa verifica verranno eliminati definitivamente. Gli elementi ignorati o aggiunti dopo la scansione resteranno nel Cestino.",
         historyRemovedCountFormat: "Rimossi: %d",
         historyFailedCountFormat: "Non riusciti: %d",
         historyNoBytesLabel: "Nessun byte spostato",
@@ -310,6 +330,8 @@ extension CleanerManagementFeatureStrings {
         historySourceLargeFiles: "Büyük dosyalar",
         historySourceLocalModels: "Yerel YZ modelleri",
         historyMovedFormat: "Taşınan: %@",
+        historyFreedFormat: "Kalıcı olarak boşaltılan: %@",
+        trashReviewedConfirmation: "Bu incelemeye dahil edilen Çöp Kutusu öğeleri kalıcı olarak silinecek. Yok sayılan veya taramadan sonra eklenen öğeler Çöp Kutusu’nda kalacak.",
         historyRemovedCountFormat: "Kaldırılan: %d",
         historyFailedCountFormat: "Başarısız: %d",
         historyNoBytesLabel: "Taşınan bayt yok",
@@ -341,6 +363,8 @@ extension CleanerManagementFeatureStrings {
         historySourceLargeFiles: "Большие файлы",
         historySourceLocalModels: "Локальные модели ИИ",
         historyMovedFormat: "Перемещено: %@",
+        historyFreedFormat: "Освобождено безвозвратно: %@",
+        trashReviewedConfirmation: "Объекты корзины, включённые в эту проверку, будут удалены безвозвратно. Игнорируемые и добавленные после проверки объекты останутся в корзине.",
         historyRemovedCountFormat: "Удалено: %d",
         historyFailedCountFormat: "Ошибок: %d",
         historyNoBytesLabel: "0 байт перемещено",
@@ -372,6 +396,8 @@ extension CleanerManagementFeatureStrings {
         historySourceLargeFiles: "Veľké súbory",
         historySourceLocalModels: "Lokálne AI modely",
         historyMovedFormat: "Presunuté: %@",
+        historyFreedFormat: "Trvalo uvoľnené: %@",
+        trashReviewedConfirmation: "Položky koša zahrnuté v tejto kontrole sa natrvalo odstránia. Ignorované položky a položky pridané po kontrole zostanú v koši.",
         historyRemovedCountFormat: "Odstránené: %d",
         historyFailedCountFormat: "Zlyhané: %d",
         historyNoBytesLabel: "Žiadne presunuté bajty",
@@ -403,6 +429,8 @@ extension CleanerManagementFeatureStrings {
         historySourceLargeFiles: "大容量ファイル",
         historySourceLocalModels: "ローカル AI モデル",
         historyMovedFormat: "移動済み: %@",
+        historyFreedFormat: "完全に解放した容量: %@",
+        trashReviewedConfirmation: "今回の確認に含まれるゴミ箱の項目は完全に削除されます。除外した項目とスキャン後に追加された項目はゴミ箱に残ります。",
         historyRemovedCountFormat: "削除数: %d",
         historyFailedCountFormat: "失敗: %d",
         historyNoBytesLabel: "移動サイズなし",
@@ -434,6 +462,8 @@ extension CleanerManagementFeatureStrings {
         historySourceLargeFiles: "대용량 파일",
         historySourceLocalModels: "로컬 AI 모델",
         historyMovedFormat: "이동됨: %@",
+        historyFreedFormat: "영구적으로 확보한 공간: %@",
+        trashReviewedConfirmation: "이번 검토에 포함된 휴지통 항목이 영구 삭제됩니다. 무시한 항목과 스캔 후 추가된 항목은 휴지통에 남습니다.",
         historyRemovedCountFormat: "제거됨: %d",
         historyFailedCountFormat: "실패: %d",
         historyNoBytesLabel: "이동된 바이트 없음",
@@ -465,6 +495,8 @@ extension CleanerManagementFeatureStrings {
         historySourceLargeFiles: "Великі файли",
         historySourceLocalModels: "Локальні моделі ШІ",
         historyMovedFormat: "Переміщено: %@",
+        historyFreedFormat: "Звільнено остаточно: %@",
+        trashReviewedConfirmation: "Об’єкти Смітника, включені до цієї перевірки, буде видалено остаточно. Ігноровані й додані після сканування об’єкти залишаться в Смітнику.",
         historyRemovedCountFormat: "Видалено: %d",
         historyFailedCountFormat: "Помилок: %d",
         historyNoBytesLabel: "0 байт переміщено",
@@ -496,6 +528,8 @@ extension CleanerManagementFeatureStrings {
         historySourceLargeFiles: "大文件",
         historySourceLocalModels: "本地 AI 模型",
         historyMovedFormat: "已移动：%@",
+        historyFreedFormat: "永久释放：%@",
+        trashReviewedConfirmation: "本次检查中选中的废纸篓项目将被永久删除。已忽略的项目和扫描后添加的项目将保留在废纸篓中。",
         historyRemovedCountFormat: "已移除：%d",
         historyFailedCountFormat: "失败：%d",
         historyNoBytesLabel: "未移动字节",
@@ -527,6 +561,8 @@ extension CleanerManagementFeatureStrings {
         historySourceLargeFiles: "大型檔案",
         historySourceLocalModels: "本機 AI 模型",
         historyMovedFormat: "已移動：%@",
+        historyFreedFormat: "永久釋放：%@",
+        trashReviewedConfirmation: "這次檢查中選取的垃圾桶項目將永久刪除。已忽略的項目和掃描後加入的項目會保留在垃圾桶中。",
         historyRemovedCountFormat: "已移除：%d",
         historyFailedCountFormat: "失敗：%d",
         historyNoBytesLabel: "未移動位元組",
@@ -558,6 +594,8 @@ extension CleanerManagementFeatureStrings {
         historySourceLargeFiles: "大型檔案",
         historySourceLocalModels: "本機 AI 模型",
         historyMovedFormat: "已移動：%@",
+        historyFreedFormat: "永久釋放：%@",
+        trashReviewedConfirmation: "這次檢查中選取的廢紙簍項目將永久刪除。已忽略的項目和掃描後加入的項目會保留在廢紙簍中。",
         historyRemovedCountFormat: "已移除：%d",
         historyFailedCountFormat: "失敗：%d",
         historyNoBytesLabel: "未移動位元組",

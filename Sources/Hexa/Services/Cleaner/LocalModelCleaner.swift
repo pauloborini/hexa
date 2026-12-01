@@ -27,7 +27,9 @@ struct LocalModelItem: Identifiable, Equatable {
     let fileIdentity: UninstallerSupport.FileIdentity?
     let exclusiveBlobURLs: [URL]
     let sharedBlobCount: Int
-    let exclusiveBlobIdentities: [String: UninstallerSupport.FileIdentity]
+    let ollamaBlobNames: Set<String>
+    let blobIdentities: [String: UninstallerSupport.FileIdentity]
+    let ollamaBlobSizes: [String: Int64]
     var include: Bool
 
     init(
@@ -39,7 +41,9 @@ struct LocalModelItem: Identifiable, Equatable {
         fileIdentity: UninstallerSupport.FileIdentity? = nil,
         exclusiveBlobURLs: [URL] = [],
         sharedBlobCount: Int = 0,
-        exclusiveBlobIdentities: [String: UninstallerSupport.FileIdentity] = [:]
+        ollamaBlobNames: Set<String> = [],
+        blobIdentities: [String: UninstallerSupport.FileIdentity] = [:],
+        ollamaBlobSizes: [String: Int64] = [:]
     ) {
         let standardized = url.standardizedFileURL
         self.id = id ?? "\(provider.rawValue):\(standardized.path)"
@@ -50,7 +54,9 @@ struct LocalModelItem: Identifiable, Equatable {
         self.fileIdentity = fileIdentity
         self.exclusiveBlobURLs = exclusiveBlobURLs.map(\.standardizedFileURL)
         self.sharedBlobCount = max(0, sharedBlobCount)
-        self.exclusiveBlobIdentities = exclusiveBlobIdentities
+        self.ollamaBlobNames = ollamaBlobNames
+        self.blobIdentities = blobIdentities
+        self.ollamaBlobSizes = ollamaBlobSizes
         self.include = false
     }
 }
@@ -105,6 +111,7 @@ struct LocalModelRemovalResult: Equatable {
     let movedBytes: Int64
     let failedItems: [LocalModelFailure]
     let abortedProviders: [LocalModelProvider]
+    let partiallyMovedIDs: Set<String>
 
     var movedCount: Int { movedItems.count }
 
@@ -112,12 +119,14 @@ struct LocalModelRemovalResult: Equatable {
         movedItems: [LocalModelItem] = [],
         movedBytes: Int64 = 0,
         failedItems: [LocalModelFailure] = [],
-        abortedProviders: [LocalModelProvider] = []
+        abortedProviders: [LocalModelProvider] = [],
+        partiallyMovedIDs: Set<String> = []
     ) {
         self.movedItems = movedItems
         self.movedBytes = movedBytes
         self.failedItems = failedItems
         self.abortedProviders = abortedProviders
+        self.partiallyMovedIDs = partiallyMovedIDs
     }
 }
 
@@ -246,10 +255,10 @@ enum LocalModelCleaner {
         if bundleID.contains("huggingface") {
             return true
         }
-        if name == "hugging face" || name == "huggingface" {
+        if name == "hugging face" || name == "huggingface" || name == "huggingface-cli" || name == "hf" {
             return true
         }
-        if exeName == "huggingface-cli" || exeName == "huggingface" {
+        if exeName == "huggingface-cli" || exeName == "huggingface" || exeName == "hf" {
             return true
         }
         return false
@@ -278,14 +287,36 @@ enum LocalModelCleaner {
             let procName = nameLength > 0 ? String(cString: nameBuffer) : nil
 
             if exePath != nil || procName != nil {
+                let pythonScript = procName?.lowercased().hasPrefix("python") == true
+                    ? huggingFaceScript(for: pid) : nil
                 infos.append(RunningProcessInfo(
                     bundleIdentifier: nil,
                     localizedName: procName,
-                    executablePath: exePath
+                    executablePath: pythonScript ?? exePath
                 ))
             }
         }
         return infos
+    }
+
+    /// A Python CLI launched through a shebang has the interpreter as its
+    /// executable on macOS. Inspect only argv[1] of Python processes.
+    private static func huggingFaceScript(for pid: pid_t) -> String? {
+        var name = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&name, UInt32(name.count), nil, &size, nil, 0) == 0,
+              size > MemoryLayout<Int32>.size, size <= Int(sysconf(_SC_ARG_MAX)) else { return nil }
+        var bytes = [UInt8](repeating: 0, count: size)
+        guard sysctl(&name, UInt32(name.count), &bytes, &size, nil, 0) == 0,
+              size > MemoryLayout<Int32>.size,
+              bytes.withUnsafeBytes({ $0.loadUnaligned(as: Int32.self) }) > 1 else { return nil }
+        let args = bytes[MemoryLayout<Int32>.size..<size]
+        guard let executableEnd = args.firstIndex(of: 0) else { return nil }
+        let argv = args[executableEnd...].drop(while: { $0 == 0 })
+        guard let argv0End = argv.firstIndex(of: 0) else { return nil }
+        let script = String(decoding: argv.suffix(from: argv0End + 1).prefix(while: { $0 != 0 }), as: UTF8.self)
+        let executable = script.split(separator: "/").last
+        return executable == "hf" || executable == "huggingface-cli" ? script : nil
     }
 
     // MARK: - Discovery
@@ -363,80 +394,62 @@ enum LocalModelCleaner {
             return LocalModelRemovalResult()
         }
 
-        let active = activeProviders()
         var movedItems: [LocalModelItem] = []
         var movedBytes: Int64 = 0
         var failedItems: [LocalModelFailure] = []
-        var abortedProviders: [LocalModelProvider] = []
+        var ollamaAborted = false
+        var partiallyMovedIDs: Set<String> = []
 
-        func recordAbortedProvider(_ provider: LocalModelProvider, reason: LocalModelFailureReason, items: [LocalModelItem]) {
-            if !abortedProviders.contains(provider) {
-                abortedProviders.append(provider)
-            }
-            for item in items {
-                failedItems.append(LocalModelFailure(item: item, reason: reason))
-            }
-        }
+        for provider in LocalModelProvider.allCases {
+            let providerItems = selected.filter { $0.provider == provider }
+            guard !providerItems.isEmpty else { continue }
 
-        let lmStudioItems = selected.filter { $0.provider == .lmStudio }
-        if !lmStudioItems.isEmpty {
-            if active.contains(.lmStudio) {
-                recordAbortedProvider(.lmStudio, reason: .activeProvider, items: lmStudioItems)
+            if provider == .ollama {
+                let outcome = removeOllamaBatch(providerItems, home: home, activeProviders: activeProviders, trash: trash)
+                movedItems += outcome.movedItems
+                movedBytes += outcome.movedBytes
+                failedItems += outcome.failedItems
+                partiallyMovedIDs = outcome.partiallyMovedIDs
+                ollamaAborted = outcome.aborted
             } else {
                 let outcome = removeStandardProviderItems(
-                    lmStudioItems,
-                    provider: .lmStudio,
-                    home: home,
-                    trash: trash
+                    providerItems, provider: provider, home: home, activeProviders: activeProviders, trash: trash
                 )
-                movedItems.append(contentsOf: outcome.movedItems)
+                movedItems += outcome.movedItems
                 movedBytes += outcome.movedBytes
-                failedItems.append(contentsOf: outcome.failedItems)
+                failedItems += outcome.failedItems
             }
         }
-
-        let huggingFaceItems = selected.filter { $0.provider == .huggingFace }
-        if !huggingFaceItems.isEmpty {
-            if active.contains(.huggingFace) {
-                recordAbortedProvider(.huggingFace, reason: .activeProvider, items: huggingFaceItems)
-            } else {
-                let outcome = removeStandardProviderItems(
-                    huggingFaceItems,
-                    provider: .huggingFace,
-                    home: home,
-                    trash: trash
-                )
-                movedItems.append(contentsOf: outcome.movedItems)
-                movedBytes += outcome.movedBytes
-                failedItems.append(contentsOf: outcome.failedItems)
-            }
-        }
-
-        let ollamaItems = selected.filter { $0.provider == .ollama }
-        if !ollamaItems.isEmpty {
-            if active.contains(.ollama) {
-                recordAbortedProvider(.ollama, reason: .activeProvider, items: ollamaItems)
-            } else {
-                let outcome = removeOllamaBatch(
-                    ollamaItems,
-                    home: home,
-                    trash: trash
-                )
-                movedItems.append(contentsOf: outcome.movedItems)
-                movedBytes += outcome.movedBytes
-                failedItems.append(contentsOf: outcome.failedItems)
-                if outcome.aborted {
-                    abortedProviders.append(.ollama)
-                }
-            }
-        }
+        let blocked = Set(failedItems.filter { $0.reason == .activeProvider }.map(\.item.provider))
+        let abortedProviders = LocalModelProvider.allCases.filter { blocked.contains($0) || ($0 == .ollama && ollamaAborted) }
 
         return LocalModelRemovalResult(
             movedItems: movedItems,
             movedBytes: movedBytes,
             failedItems: failedItems,
-            abortedProviders: abortedProviders
+            abortedProviders: abortedProviders,
+            partiallyMovedIDs: partiallyMovedIDs
         )
+    }
+
+    /// Estimates the confirmed batch using the discovery snapshot only.
+    static func reviewedSize(of selected: [LocalModelItem], in discovery: [LocalModelItem]) -> Int64 {
+        let selectedIDs = Set(selected.map(\.id))
+        let retained = discovery.lazy.filter { !selectedIDs.contains($0.id) }
+        let retainedBlobs = Set(retained.flatMap(\.ollamaBlobNames))
+        var countedBlobs = Set<String>()
+        var bytes: Int64 = 0
+        for item in selected {
+            if item.provider == .ollama {
+                for (name, size) in item.ollamaBlobSizes
+                    where !retainedBlobs.contains(name) && countedBlobs.insert(name).inserted {
+                    bytes += size
+                }
+            } else {
+                bytes += item.size
+            }
+        }
+        return bytes
     }
 
     // MARK: - Guards
@@ -765,19 +778,20 @@ enum LocalModelCleaner {
                 }
             }
 
+            var measuredBlobSizes: [String: Int64] = [:]
             var items: [LocalModelItem] = []
             for manifest in manifests {
                 if cancellation?.isCancelled == true { break }
                 let distinctBlobs = Set(manifest.blobNames)
-                let exclusiveNames = distinctBlobs.filter { (refCounts[$0] ?? 0) == 1 }.sorted()
-                let sharedCount = distinctBlobs.count - exclusiveNames.count
+                let sharedCount = distinctBlobs.filter { (refCounts[$0] ?? 0) > 1 }.count
 
                 var exclusiveURLs: [URL] = []
-                var exclusiveIdentities: [String: UninstallerSupport.FileIdentity] = [:]
+                var blobIdentities: [String: UninstallerSupport.FileIdentity] = [:]
+                var blobSizes: [String: Int64] = [:]
                 var totalExclusiveSize: Int64 = 0
 
                 if blobsRootExists {
-                    for blobName in exclusiveNames {
+                    for blobName in distinctBlobs.sorted() {
                         guard let blobURL = containedBlobURL(named: blobName, in: blobsRoot),
                               !isProtectedPath(blobURL, home: rawHome),
                               let info = lstatInfo(at: blobURL),
@@ -786,13 +800,18 @@ enum LocalModelCleaner {
                               let blobIdentity = UninstallerSupport.fileIdentity(at: blobURL) else {
                             continue
                         }
-                        let measurement = SpaceInventory.measuredSize(of: blobURL, cancellation: cancellation)
-                        guard cancellation?.isCancelled != true, measurement.denials.isEmpty else {
-                            return ProviderDiscoveryOutput(items: [], failed: cancellation?.isCancelled != true)
+                        if measuredBlobSizes[blobName] == nil {
+                            let measurement = SpaceInventory.measuredSize(of: blobURL, cancellation: cancellation)
+                            guard cancellation?.isCancelled != true, measurement.denials.isEmpty else {
+                                return ProviderDiscoveryOutput(items: [], failed: cancellation?.isCancelled != true)
+                            }
+                            measuredBlobSizes[blobName] = measurement.size
                         }
+                        blobIdentities[blobURL.path] = blobIdentity
+                        blobSizes[blobName] = measuredBlobSizes[blobName]
+                        guard refCounts[blobName] == 1 else { continue }
                         exclusiveURLs.append(blobURL)
-                        exclusiveIdentities[blobURL.path] = blobIdentity
-                        totalExclusiveSize += measurement.size
+                        totalExclusiveSize += measuredBlobSizes[blobName, default: 0]
                     }
                 }
 
@@ -804,7 +823,9 @@ enum LocalModelCleaner {
                     fileIdentity: manifest.fileIdentity,
                     exclusiveBlobURLs: exclusiveURLs,
                     sharedBlobCount: sharedCount,
-                    exclusiveBlobIdentities: exclusiveIdentities
+                    ollamaBlobNames: distinctBlobs,
+                    blobIdentities: blobIdentities,
+                    ollamaBlobSizes: blobSizes
                 ))
             }
 
@@ -856,15 +877,12 @@ enum LocalModelCleaner {
         }
 
         var parsed: [ParsedOllamaManifest] = []
-        let decoder = JSONDecoder()
         let baseComponentCount = manifestsRoot.pathComponents.count
 
         for fileURL in manifestFiles {
             if cancellation?.isCancelled == true { return .failed }
             guard let identity = UninstallerSupport.fileIdentity(at: fileURL),
-                  let data = try? Data(contentsOf: fileURL),
-                  let payload = try? decoder.decode(OllamaManifestPayload.self, from: data),
-                  let blobNames = validatedBlobNames(from: payload) else {
+                  let blobNames = readOllamaBlobNames(at: fileURL, identity: identity) else {
                 return .failed
             }
 
@@ -940,6 +958,22 @@ enum LocalModelCleaner {
         return names
     }
 
+    private static func readOllamaBlobNames(at url: URL,
+                                           identity: UninstallerSupport.FileIdentity) -> [String]? {
+        let maxManifestBytes = 8 * 1_024 * 1_024
+        guard let fd = UninstallerSupport.openRemovalObject(url, allowUserLock: true) else { return nil }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? file.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, isRegularFile(info),
+              UninstallerSupport.FileIdentity(device: UInt64(info.st_dev), inode: UInt64(info.st_ino)) == identity,
+              info.st_size <= maxManifestBytes,
+              let data = try? file.read(upToCount: maxManifestBytes + 1), data.count <= maxManifestBytes,
+              let payload = try? JSONDecoder().decode(OllamaManifestPayload.self, from: data)
+        else { return nil }
+        return validatedBlobNames(from: payload)
+    }
+
     /// Parses `<algo>:<hex>` into `<algo>-<hex>` and rejects any non-digest
     /// characters, separators, or path-traversal sequences.
     private static func parseDigest(_ raw: String) -> String? {
@@ -957,7 +991,7 @@ enum LocalModelCleaner {
             ($0 >= "0" && $0 <= "9") || ($0 >= "a" && $0 <= "f") || ($0 >= "A" && $0 <= "F")
         }
         guard validAlgo, hasAlgoLetter, validHex else { return nil }
-        return "\(algo)-\(hex)"
+        return "\(algo)-\(hex.lowercased())"
     }
 
     private static func isValidBlobFilename(_ name: String) -> Bool {
@@ -1006,16 +1040,25 @@ enum LocalModelCleaner {
         _ items: [LocalModelItem],
         provider: LocalModelProvider,
         home: String,
+        activeProviders: () -> Set<LocalModelProvider>,
         trash: (URL) throws -> Void
     ) -> StandardRemovalOutcome {
         var movedItems: [LocalModelItem] = []
         var movedBytes: Int64 = 0
         var failedItems: [LocalModelFailure] = []
 
-        for item in items {
+        for (index, item) in items.enumerated() {
+            if activeProviders().contains(provider) {
+                failedItems += items[index...].map { LocalModelFailure(item: $0, reason: .activeProvider) }
+                break
+            }
             if let failureReason = validateStandardItem(item, provider: provider, home: home) {
                 failedItems.append(LocalModelFailure(item: item, reason: failureReason))
                 continue
+            }
+            if activeProviders().contains(provider) {
+                failedItems += items[index...].map { LocalModelFailure(item: $0, reason: .activeProvider) }
+                break
             }
 
             do {
@@ -1132,6 +1175,7 @@ enum LocalModelCleaner {
         let movedBytes: Int64
         let failedItems: [LocalModelFailure]
         let aborted: Bool
+        var partiallyMovedIDs: Set<String> = []
     }
 
     private static func prepareOllamaRemoval(
@@ -1174,7 +1218,8 @@ enum LocalModelCleaner {
             guard let expectedIdentity = item.fileIdentity,
                   UninstallerSupport.fileIdentity(at: targetPhysical) == expectedIdentity,
                   let diskManifest = manifestsByPath[targetPhysical.path],
-                  diskManifest.fileIdentity == expectedIdentity else {
+                  diskManifest.fileIdentity == expectedIdentity,
+                  Set(diskManifest.blobNames) == item.ollamaBlobNames else {
                 failedItems.append(LocalModelFailure(item: item, reason: .identityChanged))
                 continue
             }
@@ -1231,7 +1276,7 @@ enum LocalModelCleaner {
         rawHome: String
     ) -> LocalModelFailureReason? {
         let canonicalIdentities = canonicalBlobIdentityLookup(
-            item.exclusiveBlobIdentities,
+            item.blobIdentities,
             blobsRoot: blobsRoot
         )
 
@@ -1302,8 +1347,13 @@ enum LocalModelCleaner {
     private static func removeOllamaBatch(
         _ items: [LocalModelItem],
         home: String,
+        activeProviders: () -> Set<LocalModelProvider>,
         trash: (URL) throws -> Void
     ) -> OllamaRemovalOutcome {
+        if activeProviders().contains(.ollama) {
+            let failures = items.map { LocalModelFailure(item: $0, reason: .activeProvider) }
+            return OllamaRemovalOutcome(movedItems: [], movedBytes: 0, failedItems: failures, aborted: true)
+        }
         guard let homeURL = validatedHomeURL(home),
               let prep = prepareOllamaRemoval(items, homeURL: homeURL, rawHome: home) else {
             let failures = items.map { LocalModelFailure(item: $0, reason: .manifestUnreadableOrCorrupt) }
@@ -1314,13 +1364,25 @@ enum LocalModelCleaner {
         var protectedBlobNames = prep.protectedBlobNames
         var trashedManifests: [ReadyOllamaItem] = []
 
-        for entry in prep.readyItems {
+        for (index, entry) in prep.readyItems.enumerated() {
+            if activeProviders().contains(.ollama) {
+                for pending in prep.readyItems[index...] {
+                    failedItems.append(LocalModelFailure(item: pending.item, reason: .activeProvider))
+                    protectedBlobNames.formUnion(pending.manifest.blobNames)
+                }
+                break
+            }
+
             let manifestURL = entry.item.url
             guard let physicalManifest = physicalURL(manifestURL),
+                  let manifestPath = UninstallerSupport.physicalRemovalURL(physicalManifest)?.path,
+                  UninstallerSupport.resolvedExistingPath(manifestPath) == manifestPath,
                   let info = lstatInfo(at: physicalManifest),
                   !isSymlink(info),
                   isRegularFile(info),
-                  UninstallerSupport.fileIdentity(at: physicalManifest) == entry.item.fileIdentity else {
+                  let identity = entry.item.fileIdentity,
+                  let blobNames = readOllamaBlobNames(at: physicalManifest, identity: identity),
+                  Set(blobNames) == entry.item.ollamaBlobNames else {
                 failedItems.append(LocalModelFailure(item: entry.item, reason: .identityChanged))
                 protectedBlobNames.formUnion(entry.manifest.blobNames)
                 continue
@@ -1335,14 +1397,14 @@ enum LocalModelCleaner {
             }
         }
 
-        var failedBlobNames: Set<String> = []
+        var blobFailures: [String: LocalModelFailureReason] = [:]
         var totalMovedBlobBytes: Int64 = 0
 
         if prep.blobsRootExists {
             var expectedBlobIdentities: [String: UninstallerSupport.FileIdentity] = [:]
             for entry in trashedManifests {
                 let lookup = canonicalBlobIdentityLookup(
-                    entry.item.exclusiveBlobIdentities,
+                    entry.item.blobIdentities,
                     blobsRoot: prep.blobsRoot
                 )
                 for (key, identity) in lookup {
@@ -1356,43 +1418,60 @@ enum LocalModelCleaner {
             }
 
             for blobName in blobsToTrash.sorted() {
-                guard let blobURL = containedBlobURL(named: blobName, in: prep.blobsRoot) else {
-                    failedBlobNames.insert(blobName)
+                guard let blobURL = containedBlobURL(named: blobName, in: prep.blobsRoot),
+                      let expectedIdentity = expectedBlobIdentities[blobURL.path] else { continue }
+                guard !activeProviders().contains(.ollama) else {
+                    blobFailures[blobName] = .activeProvider
                     continue
                 }
+                guard case .loaded(let currentManifests, _, let blobsExist) =
+                    loadOllamaManifests(homeURL: homeURL, rawHome: home) else {
+                    blobFailures[blobName] = .manifestUnreadableOrCorrupt
+                    continue
+                }
+                guard blobsExist,
+                      !currentManifests.contains(where: { $0.blobNames.contains(blobName) }) else { continue }
                 guard let info = lstatInfo(at: blobURL) else {
                     if errno != ENOENT {
-                        failedBlobNames.insert(blobName)
+                        blobFailures[blobName] = .trashFailed
                     }
                     continue
                 }
-                guard !isSymlink(info), isRegularFile(info) else {
-                    failedBlobNames.insert(blobName)
-                    continue
-                }
-                if let expectedIdentity = expectedBlobIdentities[blobURL.path]
-                    ?? expectedBlobIdentities[blobName],
-                   UninstallerSupport.fileIdentity(at: blobURL) != expectedIdentity {
-                    failedBlobNames.insert(blobName)
+                guard !isSymlink(info), isRegularFile(info),
+                      let blobPath = UninstallerSupport.physicalRemovalURL(blobURL)?.path,
+                      UninstallerSupport.resolvedExistingPath(blobPath) == blobPath else {
+                    blobFailures[blobName] = .symbolicLinkDetected
                     continue
                 }
                 let blobSize = SpaceInventory.measuredSize(of: blobURL).size
+                guard !activeProviders().contains(.ollama) else {
+                    blobFailures[blobName] = .activeProvider
+                    continue
+                }
+                guard UninstallerSupport.resolvedExistingPath(blobPath) == blobPath,
+                      UninstallerSupport.fileIdentity(at: blobURL) == expectedIdentity else {
+                    blobFailures[blobName] = .identityChanged
+                    continue
+                }
                 do {
                     try trash(blobURL)
                     totalMovedBlobBytes += blobSize
                 } catch {
-                    failedBlobNames.insert(blobName)
+                    blobFailures[blobName] = .trashFailed
                 }
             }
         }
 
         var movedItems: [LocalModelItem] = []
+        var partiallyMovedIDs: Set<String> = []
         for entry in trashedManifests {
             let entryReclaimed = Set(entry.manifest.blobNames).subtracting(protectedBlobNames)
-            if entryReclaimed.isDisjoint(with: failedBlobNames) {
-                movedItems.append(entry.item)
+            let reasons = entryReclaimed.compactMap { blobFailures[$0] }
+            if let reason = reasons.contains(.activeProvider) ? .activeProvider : reasons.sorted(by: { $0.rawValue < $1.rawValue }).first {
+                partiallyMovedIDs.insert(entry.item.id)
+                failedItems.append(LocalModelFailure(item: entry.item, reason: reason))
             } else {
-                failedItems.append(LocalModelFailure(item: entry.item, reason: .trashFailed))
+                movedItems.append(entry.item)
             }
         }
 
@@ -1400,7 +1479,8 @@ enum LocalModelCleaner {
             movedItems: movedItems,
             movedBytes: totalMovedBlobBytes,
             failedItems: failedItems,
-            aborted: false
+            aborted: false,
+            partiallyMovedIDs: partiallyMovedIDs
         )
     }
 

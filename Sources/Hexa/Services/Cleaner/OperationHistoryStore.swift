@@ -16,7 +16,7 @@ struct OperationHistoryEntry: Codable, Equatable, Identifiable {
     let module: Module
     let timestamp: Date
     let title: String
-    let detail: String?
+    fileprivate(set) var detail: String?
     let maintenanceTaskID: String?
     let maintenanceOutcome: String?
     let movedBytes: Int64?
@@ -182,21 +182,13 @@ final class OperationHistoryStore {
             }
             return lhs.offset < rhs.offset
         }
-        return Array(sorted.prefix(maxEntries).map(\.element))
-    }
-
-    private static func isSafeDirectoryLocation(_ url: URL) -> Bool {
-        var info = stat()
-        if lstat(url.path, &info) != 0 {
-            return errno == ENOENT
+        return sorted.prefix(maxEntries).map { row in
+            var entry = row.element
+            if entry.module == .uninstaller || entry.source == "localModels" {
+                entry.detail = nil
+            }
+            return entry
         }
-        guard (info.st_mode & S_IFMT) == S_IFDIR else { return false }
-        var freshURL = url
-        freshURL.removeAllCachedResourceValues()
-        if let values = try? freshURL.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]) {
-            return values.isDirectory == true && values.isSymbolicLink != true
-        }
-        return true
     }
 
     private static func isSafeExistingRegularFile(_ url: URL) -> Bool {
@@ -224,7 +216,7 @@ final class OperationHistoryStore {
             storedEntries = []
             return false
         }
-        guard Self.isSafeDirectoryLocation(directoryURL) else {
+        guard UninstallerSupport.isSafeDirectoryLocation(directoryURL) else {
             storedEntries = []
             return false
         }
@@ -257,13 +249,13 @@ final class OperationHistoryStore {
 
     private func persistLocked() -> Bool {
         guard let directoryURL, let fileURL = targetFileURL else { return false }
-        guard Self.isSafeDirectoryLocation(directoryURL) else { return false }
+        guard UninstallerSupport.isSafeDirectoryLocation(directoryURL) else { return false }
         guard PrivateFileStore.createDirectory(at: directoryURL) else { return false }
 
         var dirInfo = stat()
         guard lstat(directoryURL.path, &dirInfo) == 0,
               (dirInfo.st_mode & S_IFMT) == S_IFDIR,
-              Self.isSafeDirectoryLocation(directoryURL)
+              UninstallerSupport.isSafeDirectoryLocation(directoryURL)
         else { return false }
 
         var fileInfo = stat()

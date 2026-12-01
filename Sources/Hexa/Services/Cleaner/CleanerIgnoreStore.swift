@@ -6,10 +6,8 @@ import Foundation
 
 /// Persistent ignore list for Cleaner scans and exclusions.
 ///
-/// Paths are normalized syntactically without resolving ancestor system links
-/// such as `/var -> /private/var`, while symbolic links at the target path
-/// (including broken links) are rejected via `lstat`. Disk reads and writes
-/// happen strictly on demand through `PrivateFileStore` (`0700`/`0600`).
+/// Normalizes aliases and existing ancestors while rejecting symbolic links
+/// at the selected path. Disk access is on demand through `PrivateFileStore`.
 final class CleanerIgnoreStore {
     static let shared = CleanerIgnoreStore()
 
@@ -44,7 +42,7 @@ final class CleanerIgnoreStore {
         lock.lock()
         defer { lock.unlock() }
         guard loadIfNeededLocked() else { return false }
-        if pathLookup.contains(normalized) {
+        if storedPath(matching: normalized) != nil {
             return true
         }
         let previousPaths = paths
@@ -69,11 +67,12 @@ final class CleanerIgnoreStore {
     /// Removes a normalized path from the ignore list.
     @discardableResult
     func remove(_ path: String) -> Bool {
-        guard let normalized = Self.canonicalPath(path) else { return false }
+        guard let lexical = Self.canonicalPath(path) else { return false }
         lock.lock()
         defer { lock.unlock() }
         guard loadIfNeededLocked() else { return false }
-        guard pathLookup.contains(normalized) else { return false }
+        guard let normalized = storedPath(matching: lexical) ?? storedPath(matching: Self.resolvedPath(lexical))
+        else { return false }
         let previousPaths = paths
         let previousLookup = pathLookup
         pathLookup.remove(normalized)
@@ -134,7 +133,7 @@ final class CleanerIgnoreStore {
         lock.lock()
         defer { lock.unlock() }
         _ = loadIfNeededLocked()
-        return pathLookup.contains(normalized)
+        return storedPath(matching: normalized) != nil
     }
 
     /// Returns whether the path itself or any of its ancestor directories is ignored.
@@ -149,10 +148,14 @@ final class CleanerIgnoreStore {
         lock.lock()
         defer { lock.unlock() }
         _ = loadIfNeededLocked()
-        if pathLookup.contains(normalized) {
+        if Self.matches(normalized, in: pathLookup) {
             return true
         }
-        return paths.contains { normalized.hasPrefix($0 + "/") }
+        let folded = Self.foldedPath(normalized)
+        return paths.contains {
+            let ignored = Self.foldedPath($0)
+            return folded == ignored || folded.hasPrefix(ignored + "/")
+        } && Self.isCaseInsensitive(at: normalized)
     }
 
     /// Returns all ignored paths sorted deterministically.
@@ -177,10 +180,43 @@ final class CleanerIgnoreStore {
         guard let normalized = canonicalPath(rawPath),
               !isSymbolicLink(atPath: normalized)
         else { return nil }
-        return normalized
+        return resolvedPath(normalized)
     }
 
     // MARK: - Private
+
+    private func storedPath(matching path: String) -> String? {
+        if pathLookup.contains(path) { return path }
+        let folded = Self.foldedPath(path)
+        guard let match = paths.first(where: { Self.foldedPath($0) == folded }),
+              Self.isCaseInsensitive(at: path) else { return nil }
+        return match
+    }
+
+    static func foldedPath(_ path: String) -> String {
+        path.folding(options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    static func matches(_ path: String, in paths: Set<String>, includingDescendants: Bool = false) -> Bool {
+        paths.contains(path) || paths.contains {
+            path.hasPrefix($0 + "/") || (includingDescendants && $0.hasPrefix(path + "/"))
+        }
+    }
+
+    /// Query the containing volume. A missing leaf inherits the nearest
+    /// accessible ancestor's naming behavior.
+    static func isCaseInsensitive(at path: String) -> Bool {
+        var url = URL(fileURLWithPath: path, isDirectory: false)
+        while true {
+            if let values = try? url.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]),
+               let sensitive = values.volumeSupportsCaseSensitiveNames {
+                return !sensitive
+            }
+            let parent = url.deletingLastPathComponent()
+            guard !parent.path.isEmpty, parent.path != url.path else { return false }
+            url = parent
+        }
+    }
 
     private var targetFileURL: URL? {
         guard let directoryURL,
@@ -208,24 +244,22 @@ final class CleanerIgnoreStore {
         return normalized
     }
 
+    static func resolvedPath(_ path: String) -> String {
+        var existing = path
+        while true {
+            if let resolved = UninstallerSupport.resolvedExistingPath(existing) {
+                return resolved == "/" && existing == "/" ? path : resolved + path.dropFirst(existing.count)
+            }
+            let parent = (existing as NSString).deletingLastPathComponent
+            guard !parent.isEmpty, parent != existing else { return path }
+            existing = parent
+        }
+    }
+
     private static func isSymbolicLink(atPath path: String) -> Bool {
         var info = stat()
         guard lstat(path, &info) == 0 else { return false }
         return (info.st_mode & S_IFMT) == S_IFLNK
-    }
-
-    private static func isSafeDirectoryLocation(_ url: URL) -> Bool {
-        var info = stat()
-        if lstat(url.path, &info) != 0 {
-            return errno == ENOENT
-        }
-        guard (info.st_mode & S_IFMT) == S_IFDIR else { return false }
-        var freshURL = url
-        freshURL.removeAllCachedResourceValues()
-        if let values = try? freshURL.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]) {
-            return values.isDirectory == true && values.isSymbolicLink != true
-        }
-        return true
     }
 
     private static func isSafeExistingRegularFile(_ url: URL) -> Bool {
@@ -254,7 +288,7 @@ final class CleanerIgnoreStore {
             pathLookup = []
             return false
         }
-        guard Self.isSafeDirectoryLocation(directoryURL) else {
+        guard UninstallerSupport.isSafeDirectoryLocation(directoryURL) else {
             paths = []
             pathLookup = []
             return false
@@ -283,7 +317,8 @@ final class CleanerIgnoreStore {
            let decoded = try? JSONDecoder().decode([String].self, from: data) {
             var sanitized: Set<String> = []
             for entry in decoded {
-                if let normalized = Self.normalizePath(entry) {
+                if let lexical = Self.canonicalPath(entry),
+                   let normalized = Self.normalizePath(entry) ?? (Self.isSymbolicLink(atPath: lexical) ? lexical : nil) {
                     sanitized.insert(normalized)
                 }
             }
@@ -299,13 +334,13 @@ final class CleanerIgnoreStore {
 
     private func persistLocked() -> Bool {
         guard let directoryURL, let fileURL = targetFileURL else { return false }
-        guard Self.isSafeDirectoryLocation(directoryURL) else { return false }
+        guard UninstallerSupport.isSafeDirectoryLocation(directoryURL) else { return false }
         guard PrivateFileStore.createDirectory(at: directoryURL) else { return false }
 
         var dirInfo = stat()
         guard lstat(directoryURL.path, &dirInfo) == 0,
               (dirInfo.st_mode & S_IFMT) == S_IFDIR,
-              Self.isSafeDirectoryLocation(directoryURL)
+              UninstallerSupport.isSafeDirectoryLocation(directoryURL)
         else { return false }
 
         var fileInfo = stat()

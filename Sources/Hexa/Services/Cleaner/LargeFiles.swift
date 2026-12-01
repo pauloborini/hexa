@@ -61,6 +61,7 @@ enum LargeFiles {
     /// One offered file or package. It carries no selection: the user marks
     /// what they want in the interface, and nothing is marked by the search.
     struct Candidate: Identifiable, Equatable {
+        let id: String
         let url: URL
         /// Allocated bytes of the file, or of the whole package as one item.
         let size: Int64
@@ -71,8 +72,17 @@ enum LargeFiles {
         /// A package is one item; its contents are never offered.
         let isPackage: Bool
 
-        var id: String { url.standardizedFileURL.path }
         var name: String { url.lastPathComponent }
+
+        init(url: URL, size: Int64, modified: Date,
+             identity: UninstallerSupport.FileIdentity, isPackage: Bool) {
+            self.id = url.standardizedFileURL.path
+            self.url = url
+            self.size = size
+            self.modified = modified
+            self.identity = identity
+            self.isPackage = isPackage
+        }
     }
 
     /// Why a path is never offered. The first match wins, so a path can report
@@ -228,12 +238,19 @@ enum LargeFiles {
 
     /// The result of a removal for one item, in the order the items were given.
     struct RemovalReport: Identifiable, Equatable {
+        let id: String
         let url: URL
         let size: Int64
         let outcome: Outcome
 
-        var id: String { url.standardizedFileURL.path }
         var isFailure: Bool { outcome.isFailure }
+
+        init(candidate: Candidate, outcome: Outcome) {
+            id = candidate.id
+            url = candidate.url
+            size = candidate.size
+            self.outcome = outcome
+        }
     }
 
     /// Every rule that keeps a path out of the list, in one place. `values` is
@@ -309,65 +326,67 @@ enum LargeFiles {
               !rawPath.contains("\0"),
               rawPath.hasPrefix("/")
         else { return nil }
-        var value = URL(fileURLWithPath: rawPath).standardizedFileURL.path
-        for alias in ["/var", "/tmp", "/etc"] {
-            if value == alias || value.hasPrefix(alias + "/") {
-                value = "/private" + value
-                break
+        var components: [Substring] = []
+        for component in rawPath.split(separator: "/") {
+            switch component {
+            case ".": continue
+            case "..": _ = components.popLast()
+            default: components.append(component)
             }
         }
-        while value.count > 1, value.hasSuffix("/") {
-            value.removeLast()
+        guard let root = components.first else { return nil }
+        if root == "var" || root == "tmp" || root == "etc" {
+            components.insert("private", at: 0)
         }
-        guard !value.isEmpty, value != "/", !value.contains("\0") else { return nil }
-        return value
+        return "/" + components.joined(separator: "/")
     }
 
     private struct NormalizedIgnoredPaths {
         let exact: Set<String>
-        let prefixes: [String]
+        let folded: Set<String>
 
-        static let empty = NormalizedIgnoredPaths(exact: [], prefixes: [])
+        static let empty = NormalizedIgnoredPaths(exact: [], folded: [])
         var isEmpty: Bool { exact.isEmpty }
     }
 
     private static func normalizedIgnoredPaths(_ rawPaths: Set<String>) -> NormalizedIgnoredPaths {
         guard !rawPaths.isEmpty else { return .empty }
         var exact = Set<String>()
-        var prefixes: [String] = []
         exact.reserveCapacity(rawPaths.count)
-        prefixes.reserveCapacity(rawPaths.count)
         for raw in rawPaths {
             guard let canonical = canonicalPath(raw) else { continue }
-            if exact.insert(canonical).inserted {
-                prefixes.append(canonical + "/")
-            }
+            exact.insert(canonical)
         }
-        return NormalizedIgnoredPaths(exact: exact, prefixes: prefixes)
+        return NormalizedIgnoredPaths(exact: exact, folded: Set(exact.map(CleanerIgnoreStore.foldedPath)))
     }
 
-    private static func isIgnored(_ url: URL, normalized: NormalizedIgnoredPaths) -> Bool {
+    private static func isIgnored(_ url: URL, normalized: NormalizedIgnoredPaths,
+                                  includingDescendants: Bool = false) -> Bool {
         guard !normalized.isEmpty, url.isFileURL,
               let path = canonicalPath(url.path)
         else { return false }
-        if normalized.exact.contains(path) { return true }
-        return normalized.prefixes.contains { path.hasPrefix($0) }
+        return CleanerIgnoreStore.matches(path, in: normalized.exact, includingDescendants: includingDescendants)
+            || (CleanerIgnoreStore.matches(CleanerIgnoreStore.foldedPath(path), in: normalized.folded,
+                                           includingDescendants: includingDescendants)
+                && CleanerIgnoreStore.isCaseInsensitive(at: path))
     }
 
     /// Whether `url` itself or an ancestor directory matches `ignoredPaths`.
     /// Compares standardized paths and `/private`-expanded canonical forms for
     /// `/var`, `/tmp`, and `/etc` without resolving leaf symbolic links.
-    static func isIgnored(_ url: URL, ignoredPaths: Set<String>) -> Bool {
+    static func isIgnored(_ url: URL, ignoredPaths: Set<String>,
+                          includingDescendants: Bool = false) -> Bool {
         guard !ignoredPaths.isEmpty, url.isFileURL else { return false }
         let normalized = normalizedIgnoredPaths(ignoredPaths)
         guard !normalized.isEmpty else { return false }
-        return isIgnored(url, normalized: normalized)
+        return isIgnored(url, normalized: normalized, includingDescendants: includingDescendants)
     }
 
     /// Extracts the first directory component relative to `home` when `url` is
-    /// located inside `home/<folder>/...`. Entries placed directly at the root
-    /// of `home/` return `nil`. Normalizes `/var`, `/tmp`, and `/etc` aliases.
-    static func topFolder(for url: URL, home: String = NSHomeDirectory()) -> String? {
+    /// located inside `home/<folder>/...`. Directories at the root can be
+    /// included for packages and the space map. Direct files remain ungrouped.
+    static func topFolder(for url: URL, home: String = NSHomeDirectory(),
+                          includesTopLevelDirectory: Bool = false) -> String? {
         guard url.isFileURL,
               let homePath = canonicalPath(home),
               let filePath = canonicalPath(url.path)
@@ -376,8 +395,8 @@ enum LargeFiles {
         guard filePath.hasPrefix(prefix) else { return nil }
         let relative = filePath.dropFirst(prefix.count)
         let segments = relative.split(separator: "/", omittingEmptySubsequences: true)
-        guard segments.count >= 2 else { return nil }
-        return String(segments[0])
+        guard let first = segments.first, segments.count >= 2 || includesTopLevelDirectory else { return nil }
+        return String(first)
     }
 
     /// Returns the unique, sorted list of top-level home folders represented in
@@ -386,7 +405,8 @@ enum LargeFiles {
                                       home: String = NSHomeDirectory()) -> [String] {
         var folders = Set<String>()
         for candidate in result.candidates {
-            if let folder = topFolder(for: candidate.url, home: home) {
+            if let folder = topFolder(for: candidate.url, home: home,
+                                      includesTopLevelDirectory: candidate.isPackage) {
                 folders.insert(folder)
             }
         }
@@ -404,7 +424,8 @@ enum LargeFiles {
         result.candidates
             .filter { candidate in
                 if let requiredFolder = filter.topFolder,
-                   topFolder(for: candidate.url, home: home) != requiredFolder {
+                   topFolder(for: candidate.url, home: home,
+                             includesTopLevelDirectory: candidate.isPackage) != requiredFolder {
                     return false
                 }
                 if let requiredCategory = filter.category,
@@ -419,7 +440,7 @@ enum LargeFiles {
     // MARK: - Search
 
     private static let resourceKeys: [URLResourceKey] = [
-        .isDirectoryKey, .isRegularFileKey, .isPackageKey, .isHiddenKey,
+        .isDirectoryKey, .isRegularFileKey, .isPackageKey, .isHiddenKey, .isSymbolicLinkKey,
         .totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .contentModificationDateKey,
         .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey,
     ]
@@ -449,6 +470,8 @@ enum LargeFiles {
 
         // A home that cannot be read is a refusal, never an empty list.
         guard fm.fileExists(atPath: homeURL.path),
+              let physicalHome = UninstallerSupport.physicalRemovalURL(homeURL),
+              UninstallerSupport.resolvedExistingPath(physicalHome.path) == physicalHome.path,
               let homeDevice = SpaceInventory.device(of: homeURL) else {
             return SearchResult(candidates: [], denied: [SpaceMapDenial(url: homeURL, reason: .unavailable)],
                                 cancelled: false)
@@ -472,6 +495,7 @@ enum LargeFiles {
             autoreleasepool { }
             if isCancelled() { break }
             let values = try? url.resourceValues(forKeys: Set(resourceKeys))
+            if values?.isSymbolicLink == true { continue }
             let isDirectory = values?.isDirectory == true
             // An ignored or excluded folder is never entered, so nothing inside it is read.
             if isIgnored(url, normalized: normalizedIgnored)
@@ -488,7 +512,10 @@ enum LargeFiles {
             // A plain folder is walked, never listed.
             guard isPackage || values?.isRegularFile == true else { continue }
             // A package is one item: its contents are never offered.
-            if isPackage { enumerator.skipDescendants() }
+            if isPackage {
+                enumerator.skipDescendants()
+                if isIgnored(url, normalized: normalizedIgnored, includingDescendants: true) { continue }
+            }
             guard let identity = UninstallerSupport.fileIdentity(at: url),
                   let modified = values?.contentModificationDate else { continue }
             let size = isPackage
@@ -510,13 +537,20 @@ enum LargeFiles {
         let homeURL = URL(fileURLWithPath: home, isDirectory: true).standardizedFileURL
         let url = candidate.url.standardizedFileURL
         guard url.path.hasPrefix(homeURL.path + "/") else { return false }
-        guard !isIgnored(url, normalized: normalizedIgnored) else { return false }
+        guard !isIgnored(url, normalized: normalizedIgnored, includingDescendants: candidate.isPackage),
+              let physicalURL = UninstallerSupport.physicalRemovalURL(url),
+              let physicalHome = UninstallerSupport.physicalRemovalURL(homeURL),
+              physicalURL.path.hasPrefix(physicalHome.path + "/"),
+              UninstallerSupport.resolvedExistingPath(physicalURL.path) == physicalURL.path,
+              SpaceInventory.device(of: physicalURL) == SpaceInventory.device(of: physicalHome)
+        else { return false }
         guard !UninstallerSupport.isSymbolicLink(url),
               UninstallerSupport.fileIdentity(at: url) == candidate.identity else { return false }
         let values = try? url.resourceValues(forKeys: Set(resourceKeys))
         guard exclusion(for: url, home: homeURL, values: values) == nil else { return false }
         let isPackage = values?.isPackage == true
-        guard isPackage || values?.isRegularFile == true,
+        guard isPackage == candidate.isPackage,
+              isPackage || values?.isRegularFile == true,
               let modified = values?.contentModificationDate else { return false }
         let size = isPackage
             ? JunkCleaner.directorySize(of: url, fm: .default)
@@ -547,22 +581,23 @@ enum LargeFiles {
                       home: String = NSHomeDirectory(),
                       thresholds: Thresholds,
                       ignoredPaths: Set<String> = [],
+                      currentIgnoredPaths: (() -> Set<String>)? = nil,
                       trash: (URL) throws -> Void) -> [RemovalReport] {
         guard confirmed else { return [] }
-        let normalizedIgnored = normalizedIgnoredPaths(ignoredPaths)
+        let initialIgnored = normalizedIgnoredPaths(ignoredPaths)
         var reports: [RemovalReport] = []
         for candidate in candidates {
+            let normalizedIgnored = currentIgnoredPaths.map { normalizedIgnoredPaths($0()) } ?? initialIgnored
             guard validate(candidate, home: home, thresholds: thresholds,
                            normalizedIgnored: normalizedIgnored) else {
-                reports.append(RemovalReport(url: candidate.url, size: candidate.size, outcome: .refused))
+                reports.append(RemovalReport(candidate: candidate, outcome: .refused))
                 continue
             }
             do {
                 try trash(candidate.url)
-                reports.append(RemovalReport(url: candidate.url, size: candidate.size,
-                                             outcome: .movedToTrash(size: candidate.size)))
+                reports.append(RemovalReport(candidate: candidate, outcome: .movedToTrash(size: candidate.size)))
             } catch {
-                reports.append(RemovalReport(url: candidate.url, size: candidate.size, outcome: .failed))
+                reports.append(RemovalReport(candidate: candidate, outcome: .failed))
             }
         }
         return reports

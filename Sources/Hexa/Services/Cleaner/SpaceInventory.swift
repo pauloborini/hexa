@@ -123,7 +123,8 @@ enum SpaceMapActionHint: Equatable {
     /// Pure read-only classifier for a path under `home`.
     /// Returns `nil` for symbolic links, informational/protected locations,
     /// Hexa's own data, hidden paths outside known buckets, and paths outside `home`.
-    static func classify(_ url: URL, home: String = NSHomeDirectory()) -> SpaceMapActionHint? {
+    static func classify(_ url: URL, home: String = NSHomeDirectory(),
+                         isDirectory: Bool? = nil) -> SpaceMapActionHint? {
         guard !UninstallerSupport.isSymbolicLink(url) else { return nil }
 
         let homePath = canonicalPath(home)
@@ -143,7 +144,13 @@ enum SpaceMapActionHint: Equatable {
         if isCleanerLocation(relative: relative) {
             return .cleaner
         }
-        return largeFilesHint(path: path, homePath: homePath, relative: relative)
+        guard LargeFiles.exclusion(for: URL(fileURLWithPath: path),
+                                   home: URL(fileURLWithPath: homePath), values: nil) == nil,
+              let topFolder = LargeFiles.topFolder(
+                for: url, home: home,
+                includesTopLevelDirectory: isDirectory ?? ((try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true)
+              ) else { return nil }
+        return .largeFiles(topFolder: topFolder)
     }
 
     private static let readOnlyRelativeRoots: [String] = [
@@ -202,27 +209,6 @@ enum SpaceMapActionHint: Equatable {
 
     private static func isCleanerLocation(relative: String) -> Bool {
         cleanerRelativeRoots.contains { isInside(relative, $0) }
-    }
-
-    private static func largeFilesHint(path: String, homePath: String, relative: String) -> SpaceMapActionHint? {
-        let segments = relative.split(separator: "/").map(String.init)
-        guard let topFolder = segments.first else { return nil }
-        if topFolder == "Library" || topFolder == "Applications" || topFolder == ".Trash" {
-            return nil
-        }
-        if segments.contains(where: { $0.hasPrefix(".") }) {
-            return nil
-        }
-        if systemPaths(home: homePath).contains(where: { isInside(path, $0) }) {
-            return nil
-        }
-        return .largeFiles(topFolder: topFolder)
-    }
-
-    private static func systemPaths(home: String) -> [String] {
-        let roots = ["/Applications", "/Library", "/System", "/Users", "/Volumes",
-                     "/bin", "/cores", "/dev", "/etc", "/opt", "/private", "/sbin", "/usr", "/var"]
-        return roots.filter { !isInside(home, $0) }
     }
 
     private static func isInside(_ path: String, _ root: String) -> Bool {
@@ -336,7 +322,8 @@ enum SpaceInventory {
         return Location.allCases.compactMap { location -> SpaceInventoryRow? in
             guard cancellation?.isCancelled != true else { return nil }
             let folder = url(for: location, home: home)
-            guard fm.fileExists(atPath: folder.path), !UninstallerSupport.isSymbolicLink(folder) else {
+            guard let physical = UninstallerSupport.physicalRemovalURL(folder),
+                  UninstallerSupport.resolvedExistingPath(physical.path) == physical.path else {
                 return nil
             }
             guard !claimed.contains(where: { overlaps($0, folder.path) }) else { return nil }
@@ -440,7 +427,10 @@ enum SpaceInventory {
     private static func folders(in container: URL, fm: FileManager = .default,
                                 cancellation: CleanerSupport.ScanCancellation? = nil,
                                 denials: inout [SpaceMapDenial]) -> [URL] {
-        guard cancellation?.isCancelled != true, fm.fileExists(atPath: container.path) else { return [] }
+        guard cancellation?.isCancelled != true,
+              let physical = UninstallerSupport.physicalRemovalURL(container),
+              UninstallerSupport.resolvedExistingPath(physical.path) == physical.path,
+              fm.fileExists(atPath: container.path) else { return [] }
         var failures: [SpaceMapDenial] = []
         guard let enumerator = fm.enumerator(
             at: container,
@@ -572,6 +562,7 @@ enum SpaceInventory {
         var entries: [SpaceDirectoryEntry] = []
         var denials: [SpaceMapDenial] = []
         var listingFailures: [SpaceMapDenial] = []
+        var lastPublication: UInt64?
 
         func snapshot() -> SpaceDirectorySnapshot {
             SpaceDirectorySnapshot(
@@ -583,7 +574,12 @@ enum SpaceInventory {
         }
 
         guard !isCancelled() else { return snapshot() }
-        guard !UninstallerSupport.isSymbolicLink(directory) else { return snapshot() }
+        guard let physical = UninstallerSupport.physicalRemovalURL(directory),
+              UninstallerSupport.resolvedExistingPath(physical.path) == physical.path,
+              !UninstallerSupport.isSymbolicLink(directory) else {
+            denials.append(SpaceMapDenial(url: directory, reason: .unavailable))
+            return snapshot()
+        }
 
         let fm = FileManager.default
         var isDir: ObjCBool = false
@@ -639,10 +635,9 @@ enum SpaceInventory {
                     size: measured.size,
                     partial: !measured.denials.isEmpty,
                     isDirectory: true,
-                    actionHint: SpaceMapActionHint.classify(child, home: home)
+                    actionHint: SpaceMapActionHint.classify(child, home: home, isDirectory: childIsDirectory)
                 ))
                 denials.append(contentsOf: measured.denials)
-                onProgress?(snapshot())
             } else {
                 let isRegular: Bool
                 if let flag = values?.isRegularFile {
@@ -659,9 +654,15 @@ enum SpaceInventory {
                     size: size,
                     partial: false,
                     isDirectory: false,
-                    actionHint: SpaceMapActionHint.classify(child, home: home)
+                    actionHint: SpaceMapActionHint.classify(child, home: home, isDirectory: childIsDirectory)
                 ))
-                onProgress?(snapshot())
+            }
+            // Large directories can have thousands of direct children.
+            // Keep the first update immediate and bound intermediate sorts and UI work.
+            let now = DispatchTime.now().uptimeNanoseconds
+            if let onProgress, lastPublication.map({ now - $0 >= 100_000_000 }) != false {
+                onProgress(snapshot())
+                lastPublication = now
             }
         }
 

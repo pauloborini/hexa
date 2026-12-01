@@ -58,9 +58,9 @@ struct CleanerFailureNote: View {
                             HStack(spacing: HexaTheme.Spacing.xs) {
                                 Text(toggleLabel)
                                     .font(.hexa(.label))
-                                    .foregroundStyle(HexaTheme.accentText)
+                                    .foregroundStyle(HexaTheme.fgSecondary)
                                 HexaIcons.image("chevron.right", size: HexaIconMetrics.small)
-                                    .foregroundStyle(HexaTheme.accentText)
+                                    .foregroundStyle(HexaTheme.fgSecondary)
                                     .rotationEffect(.degrees(showAll ? 90 : 0))
                                     .accessibilityHidden(true)
                             }
@@ -236,6 +236,7 @@ struct CleanerHistorySection: View {
             }
             Text(summaryText)
                 .font(.hexa(.label))
+                .monospacedDigit()
                 .foregroundStyle(HexaTheme.fgSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let detail = entry.detail, !detail.isEmpty {
@@ -249,7 +250,7 @@ struct CleanerHistorySection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, compact ? HexaTheme.Spacing.xs : 0)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(sourceLabel), \(timestampText), \(summaryText)")
+        .accessibilityLabel(([sourceLabel, timestampText, summaryText] + [entry.detail].compactMap { $0 }).joined(separator: ", "))
     }
 }
 

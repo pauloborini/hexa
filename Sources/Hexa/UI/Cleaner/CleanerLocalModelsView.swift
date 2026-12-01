@@ -12,6 +12,7 @@ struct CleanerLocalModelsView: View {
     let activeProviders: Set<LocalModelProvider>
     let failedProviders: [LocalModelProvider]
     let isComputing: Bool
+    let hasCompletedDiscovery: Bool
     let isRemoving: Bool
     let removalResult: LocalModelRemovalResult?
     var compact: Bool = false
@@ -20,11 +21,11 @@ struct CleanerLocalModelsView: View {
     let onCancelScan: () -> Void
     let onToggleInclude: (String, Bool) -> Void
     let onRevealInFinder: (URL) -> Void
-    let onConfirmRemove: () -> Void
+    let onConfirmRemove: ([LocalModelItem]) -> Void
 
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var confirmingRemoval = false
+    @State private var pendingRemoval: [LocalModelItem]?
 
     private var strings: CleanerSpaceAndModelsFeatureStrings {
         FeatureStrings.cleanerSpaceAndModels(l10n.language)
@@ -34,12 +35,16 @@ struct CleanerLocalModelsView: View {
         compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.l
     }
 
+    private var selectableItems: [LocalModelItem] {
+        items.filter { !activeProviders.contains($0.provider) }
+    }
+
     private var selectedItems: [LocalModelItem] {
-        items.filter(\.include)
+        selectableItems.filter(\.include)
     }
 
     private var selectedBytes: Int64 {
-        selectedItems.reduce(0) { $0 + $1.size }
+        LocalModelCleaner.reviewedSize(of: selectedItems, in: items)
     }
 
     private var orderedActiveProviders: [LocalModelProvider] {
@@ -73,16 +78,18 @@ struct CleanerLocalModelsView: View {
             footer
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: isComputing)
-        .alert(strings.localModelsConfirmTitle, isPresented: $confirmingRemoval) {
+        .alert(strings.localModelsConfirmTitle,
+               isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
+               presenting: pendingRemoval) { reviewed in
             Button(l10n.s.uninstallerCancel, role: .cancel) {}
             Button(strings.localModelsRemoveButton, role: .destructive) {
-                onConfirmRemove()
+                onConfirmRemove(reviewed)
             }
-        } message: {
+        } message: { reviewed in
             Text(String(
                 format: strings.localModelsConfirmMessageFormat,
-                selectedItems.count,
-                Self.byteString(selectedBytes)
+                reviewed.count,
+                Self.byteString(LocalModelCleaner.reviewedSize(of: reviewed, in: items))
             ))
         }
     }
@@ -113,11 +120,11 @@ struct CleanerLocalModelsView: View {
     private var controlsBar: some View {
         VStack(alignment: .leading, spacing: HexaTheme.Spacing.s) {
             HStack(spacing: HexaTheme.Spacing.s) {
-                Button(items.isEmpty ? strings.localModelsScanButton : strings.localModelsRescanButton, action: onScan)
+                Button(hasCompletedDiscovery ? strings.localModelsRescanButton : strings.localModelsScanButton, action: onScan)
                     .buttonStyle(HexaActionButtonStyle())
                     .disabled(isComputing || isRemoving)
 
-                if isComputing || isRemoving {
+                if isRemoving {
                     ProgressView()
                         .controlSize(.small)
                         .accessibilityLabel(l10n.s.loadingMessage)
@@ -134,13 +141,13 @@ struct CleanerLocalModelsView: View {
             if !items.isEmpty {
                 HStack(spacing: HexaTheme.Spacing.s) {
                     Button(strings.localModelsSelectAll) {
-                        for item in items where !item.include {
+                        for item in selectableItems where !item.include {
                             onToggleInclude(item.id, true)
                         }
                     }
                     .buttonStyle(HexaActionButtonStyle())
                     .controlSize(.small)
-                    .disabled(isComputing || isRemoving || items.allSatisfy(\.include))
+                    .disabled(isComputing || isRemoving || selectableItems.allSatisfy(\.include))
 
                     Button(strings.localModelsClearSelection) {
                         for item in items where item.include {
@@ -198,18 +205,15 @@ struct CleanerLocalModelsView: View {
     @ViewBuilder
     private var contentSection: some View {
         if isComputing && items.isEmpty {
-            HexaBusyState(
-                variant: compact ? .compact : .workspace,
-                message: strings.localModelsScanning,
-                actionTitle: l10n.s.uninstallerCancel,
-                action: onCancelScan
-            )
+            HexaBusyState(variant: .compact, message: strings.localModelsScanning)
         } else if items.isEmpty {
-            Text(strings.localModelsEmpty)
-                .font(.hexa(.body))
-                .foregroundStyle(HexaTheme.fgSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, HexaTheme.Spacing.xs)
+            if hasCompletedDiscovery && failedProviders.isEmpty && removalResult == nil {
+                Text(strings.localModelsEmpty)
+                    .font(.hexa(.body))
+                    .foregroundStyle(HexaTheme.fgSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, HexaTheme.Spacing.xs)
+            }
         } else {
             VStack(alignment: .leading, spacing: compact ? HexaTheme.Spacing.s : HexaTheme.Spacing.m) {
                 ForEach(LocalModelProvider.allCases) { provider in
@@ -230,6 +234,7 @@ struct CleanerLocalModelsView: View {
             HStack(spacing: HexaTheme.Spacing.s) {
                 HexaIcons.image("cpu", size: HexaIconMetrics.label)
                     .foregroundStyle(isActive ? HexaTheme.statusWarning : HexaTheme.fgSecondary)
+                    .accessibilityHidden(true)
                 SectionLabel(title: providerLabel)
                 Spacer(minLength: HexaTheme.Spacing.xs)
                 HexaStateTag(providerLabel, kind: isActive ? .warning : .neutral)
@@ -252,12 +257,12 @@ struct CleanerLocalModelsView: View {
     private func modelRow(_ item: LocalModelItem, providerActive: Bool) -> some View {
         HStack(alignment: .center, spacing: HexaTheme.Spacing.s) {
             Toggle("", isOn: Binding(
-                get: { item.include },
+                get: { item.include && !providerActive },
                 set: { next in onToggleInclude(item.id, next) }
             ))
             .labelsHidden()
             .toggleStyle(.checkbox)
-            .disabled(isComputing || isRemoving)
+            .disabled(isComputing || isRemoving || providerActive)
             .accessibilityLabel(item.displayName)
 
             VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
@@ -328,7 +333,11 @@ struct CleanerLocalModelsView: View {
                     tone: .warning
                 )
                 ForEach(result.failedItems) { failure in
-                    Text("\(failure.item.displayName): \(strings.failureReasonText(for: failure.reason))")
+                    let reason = strings.failureReasonText(for: failure.reason)
+                    let message = result.partiallyMovedIDs.contains(failure.item.id)
+                        ? String(format: strings.localModelsFailurePartialFormat, reason)
+                        : reason
+                    Text("\(failure.item.displayName): \(message)")
                         .font(.hexa(.label))
                         .foregroundStyle(HexaTheme.statusWarning)
                         .fixedSize(horizontal: false, vertical: true)
@@ -360,7 +369,7 @@ struct CleanerLocalModelsView: View {
         HexaResultsFooter(
             contentPadding: cardPadding,
             primaryTitle: strings.localModelsRemoveButton,
-            primaryAction: { confirmingRemoval = true },
+            primaryAction: { pendingRemoval = selectedItems },
             primaryDisabled: selectedItems.isEmpty || isComputing || isRemoving,
             primaryControlSize: compact ? .regular : .large
         ) {
@@ -372,6 +381,7 @@ struct CleanerLocalModelsView: View {
             ))
             .font(.hexa(.label))
             .foregroundStyle(HexaTheme.fgSecondary)
+            .monospacedDigit()
             .lineLimit(2)
         }
     }

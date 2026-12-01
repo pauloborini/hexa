@@ -584,7 +584,7 @@ final class LargeFilesTests: XCTestCase {
         let footer = try block(in: view, from: "private var largeFilesFooter",
                                to: "private var largeFilesSelectionSummary")
         XCTAssertTrue(footer.contains("isComputing: cleaner.largeFilesIsComputing"))
-        XCTAssertTrue(footer.contains("isRemovalPending: largeFilesRemovalPending"))
+        XCTAssertTrue(footer.contains("isRemovalPending: cleaner.largeFilesRemovalInFlight"))
     }
 
     // MARK: - AC-2.1.7: a refusal is a failure, never an empty result or a success
@@ -1062,7 +1062,7 @@ final class LargeFilesTests: XCTestCase {
     }
 
     /// Edge: the Trash recovers when a second batch reports the same as the first.
-    /// Every delivered report is counted, so the pending flag ends on delivery.
+    /// A repeated report still ends the service's busy state.
     func testReportEqualToThePreviousOneStillEndsTheBatch() throws {
         let home = try makeHome()
         try write(3_000_000, to: "docs/falha.bin", in: home, daysAgo: 400)
@@ -1097,13 +1097,8 @@ final class LargeFilesTests: XCTestCase {
         XCTAssertEqual(deliveries, 2, "every batch delivers its report, equal or not")
         XCTAssertEqual(cleaner.largeFilesRemoval, first, "the second report equals the first one")
 
-        // The surface ends its pending state on the delivery, never on a change of the value.
-        let view = try source("Sources/Hexa/UI/Cleaner/CleanerView.swift")
-        let body = try block(in: view, from: "var body: some View {", to: "@ViewBuilder")
-        XCTAssertTrue(body.contains(".onReceive(cleaner.$largeFilesRemoval.dropFirst())"),
-                      "the report of every batch clears the pending flag")
-        XCTAssertFalse(view.contains("onChange(of: cleaner.largeFilesRemoval)"),
-                       "a change of the value alone never clears the pending flag")
+        XCTAssertFalse(cleaner.largeFilesRemovalInFlight,
+                       "the service clears the shared busy state after equal reports")
     }
 
     /// Edge: while a confirmed batch still moves items, Search now is not
@@ -1113,9 +1108,9 @@ final class LargeFilesTests: XCTestCase {
 
         let control = try block(in: view, from: "private var largeFilesSearchControl",
                                 to: "private var largeFilesStates")
-        XCTAssertTrue(control.contains(".disabled(cleaner.largeFilesIsComputing || largeFilesRemovalPending)"),
+        XCTAssertTrue(control.contains(".disabled(cleaner.largeFilesIsComputing || cleaner.largeFilesRemovalInFlight)"),
                       "Search now is not actionable while a confirmed batch is in flight")
-        XCTAssertTrue(control.contains("if cleaner.largeFilesIsComputing || largeFilesRemovalPending {"),
+        XCTAssertTrue(control.contains("if cleaner.largeFilesIsComputing || cleaner.largeFilesRemovalInFlight {"),
                       "a batch in flight shows progress, not only a disabled trigger")
         XCTAssertTrue(control.contains("ProgressView()"),
                       "the in-flight removal shows a progress indicator")
@@ -1127,11 +1122,11 @@ final class LargeFilesTests: XCTestCase {
 
         let close = try block(in: view, from: "private func closeLargeFiles",
                               to: "private func startLargeFilesSearch")
-        XCTAssertFalse(close.contains("largeFilesRemovalPending = false"),
+        XCTAssertFalse(close.contains("largeFilesRemovalInFlight = false"),
                        "closing the list keeps a batch in flight holding the Trash and the search")
         let start = try block(in: view, from: "private func startLargeFilesSearch",
                               to: "private static let largeFilesDateFormatter")
-        XCTAssertFalse(start.contains("largeFilesRemovalPending = false"),
+        XCTAssertFalse(start.contains("largeFilesRemovalInFlight = false"),
                        "reopening the list keeps a batch in flight holding the Trash and the search")
     }
 

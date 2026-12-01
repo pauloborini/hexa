@@ -327,7 +327,7 @@ final class CleanerScheduler: ObservableObject {
             failed: failed
         )
         engine.historyStore.record(entry)
-        engine.refreshHistory()
+        JunkCleaner.shared.refreshHistory()
         let defaults = UserDefaults.standard
         defaults.set(movedToTrash, forKey: DefaultsKey.cleanerLastAutoMovedToTrash)
         defaults.set(failed, forKey: DefaultsKey.cleanerLastAutoFailed)
