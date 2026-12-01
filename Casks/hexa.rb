@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cask "hexa" do
-  version "0.4.0"
-  sha256 "57c23e0587d888b1a0b959f25330ed1a125c28d999030b6f4b9e417e7dfdd6f0"
+  version "0.5.0"
+  sha256 "984c9b5c665c9115c1cb8b02ccda1c1720f46882ed1b3ce028497f528ed41c0c"
 
   url "https://github.com/pauloborini/hexa/releases/download/v#{version}/hexa-#{version}-arm64.dmg"
   name "hexa"

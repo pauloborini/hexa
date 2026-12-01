@@ -3,6 +3,368 @@
 
 # Changelog
 
+## [0.5.0] - 2026-12-01
+
+<!-- locale: en-US -->
+### Cleaner
+- The operation history records manual cleanups, scheduled runs and large-file removals, with a summary of what was removed and what failed.
+- An ignore list keeps the items you choose out of future scans. You can restore them at any time in Settings.
+- Large Files has type and top-folder filters and sorting, applied in memory without a new scan.
+- The space map opens folders on demand and can send you to Large Files filtered to that folder. It never deletes anything directly.
+- Local models from LM Studio, Hugging Face and Ollama are found only when you ask. They start unselected, a warning appears when the app using a model is running, and removal goes to the Trash after confirmation.
+- Failed items show the reason, with a note about Full Disk Access when it applies.
+- Scheduled cleanups never remove local models or ignored items.
+
+### Maintenance tasks
+- Each task shows its last run and its measured result, such as the number of snapshots removed or the Homebrew cache space freed.
+- Badges mark tasks that need an administrator or take a long time.
+
+### Uninstaller
+- Each leftover shows a short reason explaining why it was linked to the app.
+- The result lists failed removals with their reasons. Recent uninstalls appear in the main window and in the menu bar panel.
+
+### Fixes
+- Maintenance runs exactly the tasks you confirmed.
+- Cleaner no longer suggests a folder that contains an ignored path.
+- Large Files checks the selection again before removing anything.
+- The history no longer stores model names or app bundle identifiers.
+
+<!-- locale: pt-BR -->
+### Cleaner
+- O histórico de operações registra limpezas manuais, execuções agendadas e remoções de arquivos grandes, com resumo do que foi removido e do que falhou.
+- Uma lista de ignorados mantém fora das próximas varreduras os itens que você escolher. Você pode restaurá-los a qualquer momento em Ajustes.
+- Arquivos Grandes ganhou filtros por tipo e por pasta de topo, além de ordenação, aplicados em memória sem nova varredura.
+- O mapa de espaço abre pastas sob demanda e pode levar a Arquivos Grandes já filtrado por essa pasta. Ele nunca remove nada diretamente.
+- Modelos locais do LM Studio, Hugging Face e Ollama são procurados somente quando você pede. Eles começam desmarcados, um aviso aparece quando o app que usa o modelo está em execução, e a remoção vai para a Lixeira depois de confirmada.
+- Itens com falha mostram o motivo, com uma nota sobre Acesso Total ao Disco quando isso se aplica.
+- Limpezas agendadas nunca removem modelos locais nem itens ignorados.
+
+### Tarefas de manutenção
+- Cada tarefa mostra a última execução e o resultado medido, como o número de snapshots removidos ou o espaço liberado do cache do Homebrew.
+- Selos destacam tarefas que exigem administrador ou demoram mais.
+
+### Desinstalação
+- Cada sobra mostra um motivo curto que explica por que ela foi associada ao app.
+- O resultado lista as remoções com falha e os motivos. As desinstalações recentes aparecem na janela principal e no painel da barra de menus.
+
+### Correções
+- A manutenção executa exatamente as tarefas que você confirmou.
+- O Cleaner não sugere mais uma pasta que contém um caminho ignorado.
+- Arquivos Grandes confere a seleção novamente antes de remover qualquer coisa.
+- O histórico não guarda mais nomes de modelos nem identificadores de pacote de apps.
+
+<!-- locale: tr -->
+### Temizleyici
+- İşlem geçmişi elle yapılan temizlikleri, zamanlanmış çalıştırmaları ve büyük dosya kaldırmalarını, neyin kaldırıldığı ve neyin başarısız olduğuna dair bir özetle kaydeder.
+- Yoksayılanlar listesi, seçtiğiniz öğeleri sonraki taramaların dışında tutar. Ayarlar'dan istediğiniz zaman geri alabilirsiniz.
+- Büyük Dosyalar, yeni bir tarama yapmadan bellek içinde uygulanan tür ve üst klasör filtreleri ile sıralama sunar.
+- Alan haritası klasörleri isteğe bağlı açar ve o klasöre göre filtrelenmiş Büyük Dosyalar'a geçebilir. Haritadan doğrudan hiçbir şey silmez.
+- LM Studio, Hugging Face ve Ollama yerel modelleri yalnızca siz istediğinizde aranır. Başlangıçta seçili değildirler, modeli kullanan uygulama çalışırken uyarı görünür ve kaldırma onaydan sonra Çöp Kutusu'na gider.
+- Başarısız öğeler nedenini gösterir; uygulanabildiğinde Tam Disk Erişimi notu da eklenir.
+- Zamanlanmış temizlikler yerel modelleri veya yoksayılan öğeleri hiçbir zaman kaldırmaz.
+
+### Bakım görevleri
+- Her görev son çalıştırmasını ve ölçülen sonucunu gösterir, örneğin kaldırılan anlık görüntü sayısını veya Homebrew önbelleğinden boşaltılan alanı.
+- Rozetler yönetici yetkisi gerektiren veya uzun süren görevleri işaretler.
+
+### Kaldırıcı
+- Her artık öğe, neden uygulamayla ilişkilendirildiğini kısaca açıklayan bir neden gösterir.
+- Sonuç, başarısız kaldırmaları nedenleriyle listeler. Son kaldırmalar ana pencerede ve menü çubuğu panelinde görünür.
+
+### Düzeltmeler
+- Bakım yalnızca onayladığınız görevleri çalıştırır.
+- Temizleyici, yoksayılan bir yol içeren klasörü artık önermez.
+- Büyük Dosyalar, bir şey kaldırmadan önce seçimi yeniden denetler.
+- Geçmiş artık model adlarını veya uygulama paket tanımlayıcılarını saklamaz.
+
+<!-- locale: ru -->
+### Очистка
+- История операций записывает ручные очистки, запланированные запуски и удаления больших файлов, с кратким итогом того, что удалено и что не удалось.
+- Список игнорирования не даёт выбранным вами элементам попадать в последующие сканирования. Вернуть их можно в любой момент в Настройках.
+- В разделе «Большие файлы» появились фильтры по типу и по верхней папке, а также сортировка; они применяются в памяти, без нового сканирования.
+- Карта пространства открывает папки по запросу и может перевести в «Большие файлы», отфильтрованные по этой папке. Напрямую из карты ничего не удаляется.
+- Локальные модели LM Studio, Hugging Face и Ollama ищутся только по вашему запросу. Они изначально не выбраны, при запущенном приложении, которое использует модель, появляется предупреждение, а удаление после подтверждения отправляет их в Корзину.
+- Для элементов с ошибкой показывается причина, а при необходимости показывается примечание о полном доступе к диску.
+- Запланированные очистки никогда не удаляют локальные модели и игнорируемые элементы.
+
+### Задачи обслуживания
+- Для каждой задачи показаны последний запуск и измеренный результат, например число удалённых снимков или освобождённое место в кэше Homebrew.
+- Значки отмечают задачи, которые требуют прав администратора или выполняются долго.
+
+### Деинсталлятор
+- Для каждого остатка показана короткая причина, объясняющая, почему он связан с приложением.
+- В результате перечислены неудачные удаления с причинами. Недавние удаления видны в главном окне и на панели в строке меню.
+
+### Исправления
+- Обслуживание выполняет именно те задачи, которые вы подтвердили.
+- Очистка больше не предлагает папку, внутри которой есть игнорируемый путь.
+- «Большие файлы» повторно проверяет выбор перед любым удалением.
+- История больше не хранит названия моделей и идентификаторы пакетов приложений.
+
+<!-- locale: es -->
+### Limpiador
+- El historial de operaciones registra las limpiezas manuales, las ejecuciones programadas y las eliminaciones de archivos grandes, con un resumen de lo eliminado y de lo que falló.
+- Una lista de ignorados mantiene fuera de los próximos análisis los elementos que elijas. Puedes restaurarlos en cualquier momento en Ajustes.
+- Archivos grandes añade filtros por tipo y por carpeta superior, además de orden, aplicados en memoria sin un nuevo análisis.
+- El mapa de espacio abre carpetas bajo demanda y puede llevarte a Archivos grandes filtrado por esa carpeta. Nunca elimina nada directamente.
+- Los modelos locales de LM Studio, Hugging Face y Ollama solo se buscan cuando lo pides. Empiezan sin seleccionar, aparece una advertencia cuando la app que usa el modelo está abierta y la eliminación va a la Papelera tras confirmarla.
+- Los elementos con error muestran el motivo, con una nota sobre el Acceso total al disco cuando corresponde.
+- Las limpiezas programadas nunca eliminan modelos locales ni elementos ignorados.
+
+### Tareas de mantenimiento
+- Cada tarea muestra su última ejecución y el resultado medido, como el número de instantáneas eliminadas o el espacio liberado de la caché de Homebrew.
+- Las insignias marcan las tareas que requieren administrador o tardan mucho.
+
+### Desinstalador
+- Cada resto muestra un motivo breve que explica por qué se asoció a la app.
+- El resultado enumera las eliminaciones fallidas con sus motivos. Las desinstalaciones recientes aparecen en la ventana principal y en el panel de la barra de menús.
+
+### Correcciones
+- El mantenimiento ejecuta exactamente las tareas que confirmaste.
+- El limpiador ya no sugiere una carpeta que contenga una ruta ignorada.
+- Archivos grandes vuelve a comprobar la selección antes de eliminar cualquier cosa.
+- El historial ya no guarda nombres de modelos ni identificadores de paquetes de apps.
+
+<!-- locale: sk -->
+### Čistič
+- História operácií zaznamenáva ručné čistenia, naplánované spúšťania a odstránenia veľkých súborov so zhrnutím toho, čo bolo odstránené a čo zlyhalo.
+- Zoznam ignorovaných drží vybrané položky mimo budúcich skenovaní. Obnoviť ich môžete kedykoľvek v Nastaveniach.
+- Veľké súbory majú filtre podľa typu a hlavného priečinka a triedenie, ktoré sa uplatňujú v pamäti bez nového skenovania.
+- Mapa priestoru otvára priečinky na požiadanie a môže vás presunúť do Veľkých súborov filtrovaných podľa tohto priečinka. Nič z nej priamo neodstraňuje.
+- Lokálne modely z LM Studio, Hugging Face a Ollama sa hľadajú len na vašu žiadosť. Na začiatku sú nevybrané, pri spustenej aplikácii, ktorá model používa, sa zobrazí upozornenie, a odstránenie po potvrdení ide do Koša.
+- Položky s chybou zobrazujú dôvod, pri relevantnosti aj poznámku o plnom prístupe k disku.
+- Naplánované čistenia nikdy neodstraňujú lokálne modely ani ignorované položky.
+
+### Úlohy údržby
+- Každá úloha zobrazuje posledné spustenie a nameraný výsledok, napríklad počet odstránených snímok alebo uvoľnený priestor z vyrovnávacej pamäte Homebrew.
+- Odznaky označujú úlohy, ktoré vyžadujú správcu alebo trvajú dlho.
+
+### Odinštalátor
+- Každý zvyšok zobrazuje krátky dôvod, prečo bol priradený k aplikácii.
+- Výsledok uvádza neúspešné odstránenia s dôvodmi. Nedávne odinštalácie sa zobrazujú v hlavnom okne a na paneli v lište s ponukami.
+
+### Opravy
+- Údržba spúšťa presne tie úlohy, ktoré ste potvrdili.
+- Čistič už nenavrhuje priečinok, ktorý obsahuje ignorovanú cestu.
+- Veľké súbory pred odstránením znova overí výber.
+- História už neukladá názvy modelov ani identifikátory balíkov aplikácií.
+
+<!-- locale: de -->
+### Bereinigung
+- Der Vorgangsverlauf erfasst manuelle Bereinigungen, geplante Läufe und das Entfernen großer Dateien, mit einer Zusammenfassung, was entfernt wurde und was fehlgeschlagen ist.
+- Eine Ignorierliste hält die von Ihnen gewählten Elemente aus künftigen Suchläufen heraus. Sie können sie jederzeit in den Einstellungen wiederherstellen.
+- Große Dateien bietet Filter nach Typ und oberstem Ordner sowie Sortierung, die im Speicher ohne neue Suche angewendet werden.
+- Die Speicherkarte öffnet Ordner auf Anfrage und kann zu Große Dateien führen, gefiltert auf diesen Ordner. Sie löscht von dort aus nichts direkt.
+- Lokale Modelle von LM Studio, Hugging Face und Ollama werden nur auf Ihre Anfrage gesucht. Sie sind zunächst nicht ausgewählt, eine Warnung erscheint, wenn die App läuft, die das Modell nutzt, und das Entfernen landet nach Bestätigung im Papierkorb.
+- Fehlgeschlagene Elemente zeigen den Grund an, bei Bedarf mit einem Hinweis zum Vollzugriff auf die Festplatte.
+- Geplante Bereinigungen entfernen niemals lokale Modelle oder ignorierte Elemente.
+
+### Wartungsaufgaben
+- Jede Aufgabe zeigt ihren letzten Lauf und das gemessene Ergebnis, etwa die Zahl entfernter Snapshots oder den freigegebenen Platz im Homebrew-Cache.
+- Kennzeichen markieren Aufgaben, die Administratorrechte benötigen oder lange dauern.
+
+### Deinstallation
+- Jeder Rest zeigt einen kurzen Grund, warum er der App zugeordnet wurde.
+- Das Ergebnis listet fehlgeschlagene Entfernungen mit ihren Gründen auf. Die letzten Deinstallationen erscheinen im Hauptfenster und im Panel der Menüleiste.
+
+### Korrekturen
+- Die Wartung führt genau die Aufgaben aus, die Sie bestätigt haben.
+- Die Bereinigung schlägt keinen Ordner mehr vor, der einen ignorierten Pfad enthält.
+- Große Dateien prüft die Auswahl vor jedem Entfernen erneut.
+- Der Verlauf speichert keine Modellnamen oder Bundle-Kennungen von Apps mehr.
+
+<!-- locale: fr -->
+### Nettoyage
+- L'historique des opérations enregistre les nettoyages manuels, les exécutions planifiées et les suppressions de gros fichiers, avec un résumé de ce qui a été supprimé et de ce qui a échoué.
+- Une liste d'exclusions garde hors des prochaines analyses les éléments que vous choisissez. Vous pouvez les restaurer à tout moment dans les Réglages.
+- Gros fichiers propose des filtres par type et par dossier de premier niveau, ainsi qu'un tri, appliqués en mémoire sans nouvelle analyse.
+- La carte de l'espace ouvre les dossiers à la demande et peut vous mener à Gros fichiers filtré sur ce dossier. Elle ne supprime jamais rien directement.
+- Les modèles locaux de LM Studio, Hugging Face et Ollama ne sont recherchés que si vous le demandez. Ils ne sont pas sélectionnés au départ, un avertissement apparaît lorsque l'app qui utilise un modèle est ouverte, et la suppression part dans la Corbeille après confirmation.
+- Les éléments en échec affichent la raison, avec une note sur l'accès complet au disque lorsque cela s'applique.
+- Les nettoyages planifiés ne suppriment jamais les modèles locaux ni les éléments exclus.
+
+### Tâches de maintenance
+- Chaque tâche affiche sa dernière exécution et le résultat mesuré, comme le nombre d'instantanés supprimés ou l'espace libéré dans le cache Homebrew.
+- Des badges signalent les tâches qui demandent des droits administrateur ou qui durent longtemps.
+
+### Désinstallation
+- Chaque reste affiche une courte raison expliquant pourquoi il est associé à l'app.
+- Le résultat liste les suppressions échouées avec leurs raisons. Les désinstallations récentes apparaissent dans la fenêtre principale et dans le panneau de la barre de menus.
+
+### Corrections
+- La maintenance exécute exactement les tâches que vous avez confirmées.
+- Le nettoyage ne propose plus un dossier qui contient un chemin exclu.
+- Gros fichiers revérifie la sélection avant de supprimer quoi que ce soit.
+- L'historique n'enregistre plus les noms de modèles ni les identifiants de paquets d'apps.
+
+<!-- locale: it -->
+### Pulizia
+- La cronologia delle operazioni registra le pulizie manuali, le esecuzioni pianificate e le rimozioni di file grandi, con un riepilogo di ciò che è stato rimosso e di ciò che non è riuscito.
+- Un elenco di esclusioni tiene fuori dalle scansioni successive gli elementi che scegli. Puoi ripristinarli in qualsiasi momento nelle Impostazioni.
+- File grandi offre filtri per tipo e per cartella principale, oltre all'ordinamento, applicati in memoria senza una nuova scansione.
+- La mappa dello spazio apre le cartelle su richiesta e può portarti a File grandi filtrato su quella cartella. Non elimina mai nulla direttamente.
+- I modelli locali di LM Studio, Hugging Face e Ollama vengono cercati solo se lo chiedi. Non sono selezionati all'inizio, compare un avviso quando l'app che usa un modello è in esecuzione, e la rimozione dopo conferma va nel Cestino.
+- Gli elementi non riusciti mostrano il motivo, con una nota sull'Accesso completo al disco quando serve.
+- Le pulizie pianificate non rimuovono mai modelli locali o elementi esclusi.
+
+### Attività di manutenzione
+- Ogni attività mostra l'ultima esecuzione e il risultato misurato, come il numero di snapshot rimossi o lo spazio liberato dalla cache di Homebrew.
+- Le etichette segnalano le attività che richiedono un amministratore o che durano a lungo.
+
+### Disinstallazione
+- Ogni residuo mostra un breve motivo che spiega perché è stato associato all'app.
+- Il risultato elenca le rimozioni fallite con i rispettivi motivi. Le disinstallazioni recenti compaiono nella finestra principale e nel pannello della barra dei menu.
+
+### Correzioni
+- La manutenzione esegue esattamente le attività che hai confermato.
+- Pulizia non suggerisce più una cartella che contiene un percorso escluso.
+- File grandi ricontrolla la selezione prima di rimuovere qualsiasi cosa.
+- La cronologia non salva più i nomi dei modelli né gli identificatori dei pacchetti delle app.
+
+<!-- locale: ja -->
+### クリーナー
+- 操作履歴には、手動クリーニング、スケジュール実行、大きなファイルの削除が記録され、削除された内容と失敗した内容の概要が残ります。
+- 無視リストに入れた項目は、以降のスキャンから除外されます。設定でいつでも元に戻せます。
+- 大きなファイルには、種類とトップフォルダによるフィルタと並べ替えが加わりました。新たなスキャンは行わず、メモリ内で適用されます。
+- 容量マップは必要に応じてフォルダを開き、そのフォルダで絞り込んだ大きなファイルへ移動できます。マップから直接削除することはありません。
+- LM Studio、Hugging Face、Ollama のローカルモデルは、要求したときだけ検索されます。最初は選択されておらず、モデルを使うアプリが実行中であれば警告が表示され、確認後の削除はゴミ箱に移動します。
+- 失敗した項目には理由が表示され、該当する場合はフルディスクアクセスに関する注意も表示されます。
+- スケジュールされたクリーニングが、ローカルモデルや無視した項目を削除することはありません。
+
+### メンテナンスタスク
+- 各タスクには最後の実行日時と測定結果が表示されます。例えば、削除されたスナップショットの数や、Homebrew キャッシュから解放された容量です。
+- 管理者権限が必要なタスクや、時間のかかるタスクにはバッジが表示されます。
+
+### アンインストーラ
+- 残存ファイルごとに、そのアプリに関連付けられた理由が短く表示されます。
+- 結果には、削除に失敗した項目と理由が一覧表示されます。最近のアンインストールは、メインウィンドウとメニューバーのパネルに表示されます。
+
+### 修正
+- メンテナンスは、確認したタスクだけを実行します。
+- クリーナーは、無視されたパスを含むフォルダを提案しなくなりました。
+- 大きなファイルは、何かを削除する前に選択内容を再確認します。
+- 履歴にモデル名やアプリのバンドル識別子が保存されなくなりました。
+
+<!-- locale: ko -->
+### 클리너
+- 작업 기록에는 수동 정리, 예약 실행, 큰 파일 삭제가 남으며, 삭제된 항목과 실패한 항목의 요약을 보여 줍니다.
+- 무시 목록은 선택한 항목을 이후 검사에서 제외합니다. 설정에서 언제든지 다시 포함할 수 있습니다.
+- 큰 파일에 종류별, 최상위 폴더별 필터와 정렬이 추가되었습니다. 새로 검사하지 않고 메모리에서 적용됩니다.
+- 공간 지도는 필요할 때 폴더를 열고, 해당 폴더로 필터링된 큰 파일 화면으로 이동할 수 있습니다. 지도에서 직접 삭제하지는 않습니다.
+- LM Studio, Hugging Face, Ollama의 로컬 모델은 요청할 때만 찾습니다. 처음에는 선택되지 않으며, 모델을 사용하는 앱이 실행 중이면 경고가 나타나고, 삭제는 확인 후 휴지통으로 이동합니다.
+- 실패한 항목에는 이유가 표시되며, 해당하는 경우 전체 디스크 접근 권한에 대한 안내도 함께 나타납니다.
+- 예약된 정리는 로컬 모델이나 무시된 항목을 절대 삭제하지 않습니다.
+
+### 유지 관리 작업
+- 각 작업은 마지막 실행 기록과 측정된 결과를 보여 줍니다. 예를 들어 삭제된 스냅샷 수나 Homebrew 캐시에서 확보된 공간입니다.
+- 관리자 권한이 필요하거나 오래 걸리는 작업에는 배지가 표시됩니다.
+
+### 제거 도구
+- 남은 항목마다 앱과 연결된 이유를 짧게 보여 줍니다.
+- 결과 화면에는 삭제에 실패한 항목과 그 이유가 나열됩니다. 최근 제거 기록은 메인 창과 메뉴 막대 패널에 표시됩니다.
+
+### 수정 사항
+- 유지 관리는 확인한 작업만 정확히 실행합니다.
+- 클리너가 무시된 경로를 포함한 폴더를 더 이상 제안하지 않습니다.
+- 큰 파일은 무엇이든 삭제하기 전에 선택 항목을 다시 확인합니다.
+- 기록에 모델 이름이나 앱 번들 식별자를 더 이상 저장하지 않습니다.
+
+<!-- locale: uk -->
+### Очищення
+- Історія операцій записує ручні очищення, заплановані запуски та видалення великих файлів, із коротким підсумком того, що видалено і що не вдалося.
+- Список ігнорування не дає вибраним вами елементам потрапляти до наступних сканувань. Повернути їх можна будь-коли в Налаштуваннях.
+- У розділі «Великі файли» з'явилися фільтри за типом і верхньою папкою та сортування; вони застосовуються в пам'яті без нового сканування.
+- Карта простору відкриває папки за запитом і може перевести до «Великих файлів», відфільтрованих за цією папкою. З карти нічого не видаляється напряму.
+- Локальні моделі LM Studio, Hugging Face і Ollama шукаються лише на ваш запит. Спочатку їх не вибрано, за запущеного застосунку, який використовує модель, з'являється попередження, а видалення після підтвердження переміщує їх до Кошика.
+- Для елементів із помилкою показано причину, а за потреби додається примітка про повний доступ до диска.
+- Заплановані очищення ніколи не видаляють локальні моделі та ігноровані елементи.
+
+### Завдання обслуговування
+- Для кожного завдання показано останній запуск і виміряний результат, наприклад кількість видалених знімків або звільнене місце в кеші Homebrew.
+- Значки позначають завдання, які потребують прав адміністратора або виконуються довго.
+
+### Деінсталятор
+- Для кожного залишку показано коротку причину, чому його пов'язано із застосунком.
+- У результаті перелічено невдалі видалення з причинами. Нещодавні деінсталяції видно в головному вікні та на панелі в рядку меню.
+
+### Виправлення
+- Обслуговування виконує саме ті завдання, які ви підтвердили.
+- Очищення більше не пропонує папку, що містить ігнорований шлях.
+- Великі файли перевіряє вибір повторно перед будь-яким видаленням.
+- Історія більше не зберігає назви моделей і ідентифікатори пакетів застосунків.
+
+<!-- locale: zh-Hans -->
+### 清理器
+- 操作历史记录手动清理、定时运行和大文件删除，并概述已删除的内容和失败的内容。
+- 忽略列表会让你选定的项目不再出现在之后的扫描中。你可以随时在设置中恢复它们。
+- 大文件新增按类型和顶层文件夹筛选以及排序功能，在内存中完成，无需重新扫描。
+- 空间地图可按需展开文件夹，并可跳转到按该文件夹筛选的大文件列表。它不会直接删除任何内容。
+- LM Studio、Hugging Face 和 Ollama 的本地模型仅在你请求时查找。它们默认不选中；使用该模型的应用正在运行时会显示警告；确认后删除会移入废纸篓。
+- 失败的项目会显示原因；适用时还会提示完全磁盘访问权限。
+- 定时清理绝不会删除本地模型或已忽略的项目。
+
+### 维护任务
+- 每项任务都会显示上次运行时间和测得的结果，例如删除的快照数量或 Homebrew 缓存释放的空间。
+- 徽章会标出需要管理员权限或耗时较长的任务。
+
+### 卸载器
+- 每个残留项都会显示一条简短原因，说明它为何与该应用相关联。
+- 结果会列出删除失败的项目及原因。最近的卸载记录会显示在主窗口和菜单栏面板中。
+
+### 修复
+- 维护只运行你确认过的任务。
+- 清理器不再建议包含被忽略路径的文件夹。
+- 大文件在删除前会重新检查所选内容。
+- 历史记录不再保存模型名称或应用的包标识符。
+
+<!-- locale: zh-TW -->
+### 清理器
+- 操作紀錄會記下手動清理、排程執行與大型檔案移除，並概述已移除的內容與失敗的項目。
+- 忽略清單會讓你選定的項目不再出現在之後的掃描中。你可以隨時在設定中還原。
+- 大型檔案新增依類型與頂層資料夾篩選，以及排序功能，於記憶體中完成，無需重新掃描。
+- 空間地圖可按需展開資料夾，並可跳到依該資料夾篩選的大型檔案。它不會直接刪除任何內容。
+- LM Studio、Hugging Face 與 Ollama 的本機模型僅在你要求時尋找。預設不選取；使用該模型的 App 執行中時會顯示警告；確認後刪除會移到垃圾桶。
+- 失敗的項目會顯示原因；適用時也會提示完整磁碟取用權限。
+- 排程清理絕不會刪除本機模型或已忽略的項目。
+
+### 維護工作
+- 每項工作都會顯示上次執行時間與測得的結果，例如移除的快照數量或 Homebrew 快取釋出的空間。
+- 徽章會標示需要管理員權限或耗時較長的工作。
+
+### 解除安裝程式
+- 每個殘留項目都會顯示一段簡短的原因，說明它為何與該 App 相關。
+- 結果會列出刪除失敗的項目與原因。最近的解除安裝紀錄會顯示在主視窗與選單列面板中。
+
+### 修正
+- 維護只會執行你確認過的工作。
+- 清理器不再建議包含被忽略路徑的資料夾。
+- 大型檔案在刪除前會重新檢查所選內容。
+- 紀錄不再保存模型名稱或 App 的套件識別碼。
+
+<!-- locale: zh-HK -->
+### 清理器
+- 操作紀錄會記低手動清理、排程執行同大型檔案移除，並概述已移除嘅內容同失敗嘅項目。
+- 忽略清單會令你揀低嘅項目唔再出現喺之後嘅掃描入面。你可以隨時喺設定度還原。
+- 大型檔案新增按類型同頂層資料夾篩選，以及排序功能，喺記憶體入面完成，唔使重新掃描。
+- 空間地圖可按需展開資料夾，亦可跳去按該資料夾篩選嘅大型檔案。佢唔會直接刪除任何嘢。
+- LM Studio、Hugging Face 同 Ollama 嘅本機模型只會喺你要求時先搵。預設唔揀；使用該模型嘅 App 行緊時會顯示警告；確認後刪除會移去垃圾桶。
+- 失敗嘅項目會顯示原因；適用時亦會提示完整磁碟取用權限。
+- 排程清理絕對唔會刪除本機模型或已忽略嘅項目。
+
+### 維護工作
+- 每項工作都會顯示上次執行時間同測得嘅結果，例如移除咗嘅快照數量，或者 Homebrew 快取釋出嘅空間。
+- 徽章會標示需要管理員權限或者耗時較長嘅工作。
+
+### 解除安裝程式
+- 每個殘留項目都會顯示一段簡短嘅原因，講明佢點解同該 App 有關。
+- 結果會列出刪除失敗嘅項目同原因。最近嘅解除安裝紀錄會顯示喺主視窗同選單列面板入面。
+
+### 修正
+- 維護只會執行你確認過嘅工作。
+- 清理器唔再建議包含被忽略路徑嘅資料夾。
+- 大型檔案喺刪除前會重新檢查所選內容。
+- 紀錄唔再保存模型名稱或 App 嘅套件識別碼。
+
 ## [0.4.0] - 2026-11-26
 
 <!-- locale: en-US -->
