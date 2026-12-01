@@ -49,6 +49,12 @@ struct MaintenanceTasksFeatureStrings {
     let reanalyzeButton: String
     let lastAnalysisFormat: String
     let neverAnalyzed: String
+    let badgeRequiresAdmin: String
+    let badgeLongRunning: String
+    let lastRunFormat: String
+    let lastRunNever: String
+    let snapshotsRemovedFormat: String
+    let homebrewFreedFormat: String
 }
 
 extension FeatureStrings {
@@ -119,7 +125,13 @@ extension MaintenanceTasksFeatureStrings {
         taskSpotlightAdminPrompt: "reindexar a busca do Spotlight no volume principal",
         reanalyzeButton: "Reanalisar",
         lastAnalysisFormat: "Última análise %@",
-        neverAnalyzed: "Nenhuma análise recente"
+        neverAnalyzed: "Nenhuma análise recente",
+        badgeRequiresAdmin: "Senha admin",
+        badgeLongRunning: "Longa duração",
+        lastRunFormat: "Última execução: %@",
+        lastRunNever: "Nunca executada",
+        snapshotsRemovedFormat: "Snapshots removidos: %d",
+        homebrewFreedFormat: "Liberado do cache: %@"
     )
 
     static let enUS = MaintenanceTasksFeatureStrings(
@@ -167,7 +179,13 @@ extension MaintenanceTasksFeatureStrings {
         taskSpotlightAdminPrompt: "reindex Spotlight search on the primary volume",
         reanalyzeButton: "Reanalyze",
         lastAnalysisFormat: "Last analyzed %@",
-        neverAnalyzed: "Never analyzed"
+        neverAnalyzed: "Never analyzed",
+        badgeRequiresAdmin: "Admin password",
+        badgeLongRunning: "Long-running",
+        lastRunFormat: "Last run: %@",
+        lastRunNever: "Never run",
+        snapshotsRemovedFormat: "Snapshots removed: %d",
+        homebrewFreedFormat: "Freed from cache: %@"
     )
 
     static let es = MaintenanceTasksFeatureStrings(
@@ -215,7 +233,13 @@ extension MaintenanceTasksFeatureStrings {
         taskSpotlightAdminPrompt: "reindexar la búsqueda de Spotlight en el volumen principal",
         reanalyzeButton: "Reanalizar",
         lastAnalysisFormat: "Último análisis %@",
-        neverAnalyzed: "Ningún análisis reciente"
+        neverAnalyzed: "Ningún análisis reciente",
+        badgeRequiresAdmin: "Contraseña admin",
+        badgeLongRunning: "Larga duración",
+        lastRunFormat: "Última ejecución: %@",
+        lastRunNever: "Nunca ejecutada",
+        snapshotsRemovedFormat: "Instantáneas eliminadas: %d",
+        homebrewFreedFormat: "Liberado de la caché: %@"
     )
 
     static let fr = MaintenanceTasksFeatureStrings(
@@ -263,7 +287,13 @@ extension MaintenanceTasksFeatureStrings {
         taskSpotlightAdminPrompt: "réindexer Spotlight sur le volume principal",
         reanalyzeButton: "Réanalyser",
         lastAnalysisFormat: "Dernière analyse %@",
-        neverAnalyzed: "Aucune analyse récente"
+        neverAnalyzed: "Aucune analyse récente",
+        badgeRequiresAdmin: "Mot de passe admin",
+        badgeLongRunning: "Longue durée",
+        lastRunFormat: "Dernière exécution : %@",
+        lastRunNever: "Jamais exécutée",
+        snapshotsRemovedFormat: "Instantanés supprimés : %d",
+        homebrewFreedFormat: "Libéré du cache : %@"
     )
 
     static let de = MaintenanceTasksFeatureStrings(
@@ -311,7 +341,13 @@ extension MaintenanceTasksFeatureStrings {
         taskSpotlightAdminPrompt: "die Spotlight-Suche auf dem Hauptvolume neu zu indizieren",
         reanalyzeButton: "Erneut analysieren",
         lastAnalysisFormat: "Zuletzt analysiert %@",
-        neverAnalyzed: "Noch nicht analysiert"
+        neverAnalyzed: "Noch nicht analysiert",
+        badgeRequiresAdmin: "Admin-Passwort",
+        badgeLongRunning: "Dauert länger",
+        lastRunFormat: "Zuletzt ausgeführt: %@",
+        lastRunNever: "Nie ausgeführt",
+        snapshotsRemovedFormat: "Entfernte Schnappschüsse: %d",
+        homebrewFreedFormat: "Aus Cache freigegeben: %@"
     )
 
     static let it = MaintenanceTasksFeatureStrings(
@@ -359,7 +395,13 @@ extension MaintenanceTasksFeatureStrings {
         taskSpotlightAdminPrompt: "reindicizzare Spotlight sul volume principale",
         reanalyzeButton: "Rianalizza",
         lastAnalysisFormat: "Ultima analisi %@",
-        neverAnalyzed: "Nessuna analisi recente"
+        neverAnalyzed: "Nessuna analisi recente",
+        badgeRequiresAdmin: "Password admin",
+        badgeLongRunning: "Lunga durata",
+        lastRunFormat: "Ultima esecuzione: %@",
+        lastRunNever: "Mai eseguita",
+        snapshotsRemovedFormat: "Istantanee rimosse: %d",
+        homebrewFreedFormat: "Liberato dalla cache: %@"
     )
 
     static let tr = MaintenanceTasksFeatureStrings(
@@ -407,7 +449,13 @@ extension MaintenanceTasksFeatureStrings {
         taskSpotlightAdminPrompt: "ana diskte Spotlight aramasını yeniden dizine eklemek",
         reanalyzeButton: "Yeniden analiz et",
         lastAnalysisFormat: "Son analiz %@",
-        neverAnalyzed: "Yakın zamanda analiz yok"
+        neverAnalyzed: "Yakın zamanda analiz yok",
+        badgeRequiresAdmin: "Yönetici parolası",
+        badgeLongRunning: "Uzun sürer",
+        lastRunFormat: "Son çalıştırma: %@",
+        lastRunNever: "Hiç çalıştırılmadı",
+        snapshotsRemovedFormat: "Kaldırılan anlık görüntüler: %d",
+        homebrewFreedFormat: "Önbellekten boşaltılan: %@"
     )
 
     static let ru = MaintenanceTasksFeatureStrings(
@@ -455,7 +503,13 @@ extension MaintenanceTasksFeatureStrings {
         taskSpotlightAdminPrompt: "переиндексировать поиск Spotlight на основном томе",
         reanalyzeButton: "Повторить анализ",
         lastAnalysisFormat: "Последний анализ %@",
-        neverAnalyzed: "Нет недавнего анализа"
+        neverAnalyzed: "Нет недавнего анализа",
+        badgeRequiresAdmin: "Пароль администратора",
+        badgeLongRunning: "Долго выполняется",
+        lastRunFormat: "Последний запуск: %@",
+        lastRunNever: "Ещё не выполнялось",
+        snapshotsRemovedFormat: "Удалено снимков: %d",
+        homebrewFreedFormat: "Освобождено из кэша: %@"
     )
 
     static let sk = MaintenanceTasksFeatureStrings(
@@ -503,7 +557,13 @@ extension MaintenanceTasksFeatureStrings {
         taskSpotlightAdminPrompt: "preindexovať vyhľadávanie Spotlight na hlavnom disku",
         reanalyzeButton: "Znova analyzovať",
         lastAnalysisFormat: "Posledná analýza %@",
-        neverAnalyzed: "Žiadna nedávna analýza"
+        neverAnalyzed: "Žiadna nedávna analýza",
+        badgeRequiresAdmin: "Heslo správcu",
+        badgeLongRunning: "Dlhé trvanie",
+        lastRunFormat: "Posledné spustenie: %@",
+        lastRunNever: "Ešte nespustené",
+        snapshotsRemovedFormat: "Odstránené snímky: %d",
+        homebrewFreedFormat: "Uvoľnené z vyrovnávacej pamäte: %@"
     )
 
     static let ja = MaintenanceTasksFeatureStrings(
@@ -551,7 +611,13 @@ extension MaintenanceTasksFeatureStrings {
         taskSpotlightAdminPrompt: "プライマリボリュームのSpotlight検索を再インデックスする",
         reanalyzeButton: "再分析",
         lastAnalysisFormat: "前回の分析 %@",
-        neverAnalyzed: "最近の分析なし"
+        neverAnalyzed: "最近の分析なし",
+        badgeRequiresAdmin: "管理者パスワード",
+        badgeLongRunning: "長時間処理",
+        lastRunFormat: "前回の実行: %@",
+        lastRunNever: "未実行",
+        snapshotsRemovedFormat: "削除したスナップショット: %d",
+        homebrewFreedFormat: "キャッシュから解放: %@"
     )
 
     static let ko = MaintenanceTasksFeatureStrings(
@@ -599,7 +665,13 @@ extension MaintenanceTasksFeatureStrings {
         taskSpotlightAdminPrompt: "기본 볼륨에서 Spotlight 검색을 재색인합니다",
         reanalyzeButton: "다시 분석",
         lastAnalysisFormat: "마지막 분석 %@",
-        neverAnalyzed: "최근 분석 없음"
+        neverAnalyzed: "최근 분석 없음",
+        badgeRequiresAdmin: "관리자 암호",
+        badgeLongRunning: "장시간 작업",
+        lastRunFormat: "마지막 실행: %@",
+        lastRunNever: "실행 기록 없음",
+        snapshotsRemovedFormat: "제거된 스냅샷: %d",
+        homebrewFreedFormat: "캐시에서 확보됨: %@"
     )
 
     static let zhHans = MaintenanceTasksFeatureStrings(
@@ -647,7 +719,13 @@ extension MaintenanceTasksFeatureStrings {
         taskSpotlightAdminPrompt: "在主系统磁盘上重建 Spotlight 搜索索引",
         reanalyzeButton: "重新分析",
         lastAnalysisFormat: "上次分析 %@",
-        neverAnalyzed: "暂无最近分析"
+        neverAnalyzed: "暂无最近分析",
+        badgeRequiresAdmin: "管理员密码",
+        badgeLongRunning: "耗时较长",
+        lastRunFormat: "上次运行：%@",
+        lastRunNever: "从未运行",
+        snapshotsRemovedFormat: "已移除快照：%d",
+        homebrewFreedFormat: "已释放缓存：%@"
     )
 
     static let zhTW = MaintenanceTasksFeatureStrings(
@@ -695,7 +773,13 @@ extension MaintenanceTasksFeatureStrings {
         taskSpotlightAdminPrompt: "在主系統磁碟上重建 Spotlight 搜尋索引",
         reanalyzeButton: "重新分析",
         lastAnalysisFormat: "上次分析 %@",
-        neverAnalyzed: "最近無分析"
+        neverAnalyzed: "最近無分析",
+        badgeRequiresAdmin: "管理者密碼",
+        badgeLongRunning: "耗時較長",
+        lastRunFormat: "上次執行：%@",
+        lastRunNever: "從未執行",
+        snapshotsRemovedFormat: "已移除快照：%d",
+        homebrewFreedFormat: "已釋放快取：%@"
     )
 
     static let zhHK = MaintenanceTasksFeatureStrings(
@@ -743,7 +827,13 @@ extension MaintenanceTasksFeatureStrings {
         taskSpotlightAdminPrompt: "在主系統磁碟上重建 Spotlight 搜尋索引",
         reanalyzeButton: "重新分析",
         lastAnalysisFormat: "上次分析 %@",
-        neverAnalyzed: "最近無分析"
+        neverAnalyzed: "最近無分析",
+        badgeRequiresAdmin: "管理員密碼",
+        badgeLongRunning: "耗時較長",
+        lastRunFormat: "上次執行：%@",
+        lastRunNever: "從未執行",
+        snapshotsRemovedFormat: "已移除快照：%d",
+        homebrewFreedFormat: "已釋放快取：%@"
     )
 
     static let uk = MaintenanceTasksFeatureStrings(
@@ -791,6 +881,12 @@ extension MaintenanceTasksFeatureStrings {
         taskSpotlightAdminPrompt: "переіндексувати пошук Spotlight на основному томі",
         reanalyzeButton: "Повторити аналіз",
         lastAnalysisFormat: "Останній аналіз %@",
-        neverAnalyzed: "Немає нещодавнього аналізу"
+        neverAnalyzed: "Немає нещодавнього аналізу",
+        badgeRequiresAdmin: "Пароль адміністратора",
+        badgeLongRunning: "Тривале виконання",
+        lastRunFormat: "Останній запуск: %@",
+        lastRunNever: "Ще не запускалося",
+        snapshotsRemovedFormat: "Видалено знімків: %d",
+        homebrewFreedFormat: "Звільнено з кешу: %@"
     )
 }
