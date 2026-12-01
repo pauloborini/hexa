@@ -297,9 +297,37 @@ final class CleanerScheduler: ObservableObject {
         defaults.set(0, forKey: DefaultsKey.cleanerLastAutoFailed)
     }
 
+    /// Pure composition of the history entry recorded at the end of a scheduled pass.
+    static func makeScheduledHistoryEntry(
+        movedToTrash: Int64,
+        removedCount: Int,
+        failed: Int,
+        timestamp: Date = Date(),
+        title: String = L10n.shared.s.cleanerScheduleTitle
+    ) -> OperationHistoryEntry {
+        OperationHistoryEntry(
+            module: .cleaner,
+            timestamp: timestamp,
+            title: title,
+            movedBytes: movedToTrash,
+            freedBytes: 0,
+            removedCount: removedCount,
+            failedCount: failed,
+            source: "scheduled"
+        )
+    }
+
     private func finishRun(movedToTrash: Int64, failed: Int) {
         let skipped = engine.skippedBrowsers
+        let removedCount = engine.lastCleanRemovedCount
         endAutomaticRun()
+        let entry = Self.makeScheduledHistoryEntry(
+            movedToTrash: movedToTrash,
+            removedCount: removedCount,
+            failed: failed
+        )
+        engine.historyStore.record(entry)
+        engine.refreshHistory()
         let defaults = UserDefaults.standard
         defaults.set(movedToTrash, forKey: DefaultsKey.cleanerLastAutoMovedToTrash)
         defaults.set(failed, forKey: DefaultsKey.cleanerLastAutoFailed)

@@ -95,6 +95,94 @@ enum LargeFiles {
         case cloudNotDownloaded
     }
 
+    /// Broad file kind used for in-memory filtering of search results.
+    enum FileTypeCategory: String, CaseIterable, Identifiable, Equatable {
+        case video
+        case audio
+        case image
+        case archive
+        case document
+        case package
+        case other
+
+        var id: String { rawValue }
+
+        private static let videoExtensions: Set<String> = [
+            "mp4", "mov", "mkv", "avi", "m4v", "webm", "wmv", "flv", "ts", "mts", "m2ts",
+        ]
+        private static let audioExtensions: Set<String> = [
+            "mp3", "wav", "flac", "aac", "m4a", "ogg", "aiff", "alac", "opus", "wma",
+        ]
+        private static let imageExtensions: Set<String> = [
+            "jpg", "jpeg", "png", "heic", "heif", "raw", "cr2", "nef", "arw", "dng",
+            "tiff", "tif", "psd", "webp", "gif", "svg", "bmp",
+        ]
+        private static let archiveExtensions: Set<String> = [
+            "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar",
+            "dmg", "iso", "pkg", "img", "sparsebundle", "sparseimage",
+        ]
+        private static let documentExtensions: Set<String> = [
+            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+            "pages", "numbers", "key", "txt", "md", "rtf", "csv", "epub",
+        ]
+        private static let packageExtensions: Set<String> = [
+            "app", "photoslibrary", "fcpbundle", "xcodeproj", "xcarchive", "vmwarevm", "utm",
+        ]
+
+        /// Classifies `candidate` purely in memory without touching the disk.
+        static func category(for candidate: Candidate) -> FileTypeCategory {
+            if candidate.isPackage { return .package }
+            let ext = candidate.url.pathExtension.lowercased()
+            if videoExtensions.contains(ext) { return .video }
+            if audioExtensions.contains(ext) { return .audio }
+            if imageExtensions.contains(ext) { return .image }
+            if archiveExtensions.contains(ext) { return .archive }
+            if documentExtensions.contains(ext) { return .document }
+            if packageExtensions.contains(ext) { return .package }
+            return .other
+        }
+    }
+
+    /// In-memory sort options for `SearchResult.candidates`.
+    enum SortOrder: String, CaseIterable, Identifiable, Equatable {
+        case sizeDescending
+        case oldestFirst
+        case newestFirst
+
+        var id: String { rawValue }
+
+        fileprivate func sortsBefore(_ lhs: Candidate, _ rhs: Candidate) -> Bool {
+            switch self {
+            case .sizeDescending:
+                if lhs.size != rhs.size { return lhs.size > rhs.size }
+                return lhs.id < rhs.id
+            case .oldestFirst:
+                if lhs.modified != rhs.modified { return lhs.modified < rhs.modified }
+                if lhs.size != rhs.size { return lhs.size > rhs.size }
+                return lhs.id < rhs.id
+            case .newestFirst:
+                if lhs.modified != rhs.modified { return lhs.modified > rhs.modified }
+                if lhs.size != rhs.size { return lhs.size > rhs.size }
+                return lhs.id < rhs.id
+            }
+        }
+    }
+
+    /// Pure in-memory filter and sort criteria over a `SearchResult`.
+    struct Filter: Equatable {
+        var topFolder: String?
+        var category: FileTypeCategory?
+        var sortOrder: SortOrder
+
+        init(topFolder: String? = nil,
+             category: FileTypeCategory? = nil,
+             sortOrder: SortOrder = .sizeDescending) {
+            self.topFolder = topFolder
+            self.category = category
+            self.sortOrder = sortOrder
+        }
+    }
+
     /// What one search found. It carries no selection and no removal path, so
     /// the list can never clean anything by accident.
     struct SearchResult: Equatable {
@@ -115,6 +203,11 @@ enum LargeFiles {
 
         func markedCancelled() -> SearchResult {
             SearchResult(candidates: candidates, denied: denied, cancelled: true)
+        }
+
+        /// Returns candidates filtered and sorted in memory with no disk walk.
+        func filtered(home: String = NSHomeDirectory(), filter: Filter = Filter()) -> [Candidate] {
+            LargeFiles.filteredCandidates(in: self, home: home, filter: filter)
         }
     }
 
@@ -207,6 +300,122 @@ enum LargeFiles {
         path == root || path.hasPrefix(root + "/")
     }
 
+    // MARK: - In-Memory Filtering & Ignored Paths
+
+    /// Standardizes an absolute path and expands macOS system root aliases
+    /// (`/var`, `/tmp`, `/etc`) to `/private/...` without resolving leaf symlinks.
+    private static func canonicalPath(_ rawPath: String) -> String? {
+        guard !rawPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !rawPath.contains("\0"),
+              rawPath.hasPrefix("/")
+        else { return nil }
+        var value = URL(fileURLWithPath: rawPath).standardizedFileURL.path
+        for alias in ["/var", "/tmp", "/etc"] {
+            if value == alias || value.hasPrefix(alias + "/") {
+                value = "/private" + value
+                break
+            }
+        }
+        while value.count > 1, value.hasSuffix("/") {
+            value.removeLast()
+        }
+        guard !value.isEmpty, value != "/", !value.contains("\0") else { return nil }
+        return value
+    }
+
+    private struct NormalizedIgnoredPaths {
+        let exact: Set<String>
+        let prefixes: [String]
+
+        static let empty = NormalizedIgnoredPaths(exact: [], prefixes: [])
+        var isEmpty: Bool { exact.isEmpty }
+    }
+
+    private static func normalizedIgnoredPaths(_ rawPaths: Set<String>) -> NormalizedIgnoredPaths {
+        guard !rawPaths.isEmpty else { return .empty }
+        var exact = Set<String>()
+        var prefixes: [String] = []
+        exact.reserveCapacity(rawPaths.count)
+        prefixes.reserveCapacity(rawPaths.count)
+        for raw in rawPaths {
+            guard let canonical = canonicalPath(raw) else { continue }
+            if exact.insert(canonical).inserted {
+                prefixes.append(canonical + "/")
+            }
+        }
+        return NormalizedIgnoredPaths(exact: exact, prefixes: prefixes)
+    }
+
+    private static func isIgnored(_ url: URL, normalized: NormalizedIgnoredPaths) -> Bool {
+        guard !normalized.isEmpty, url.isFileURL,
+              let path = canonicalPath(url.path)
+        else { return false }
+        if normalized.exact.contains(path) { return true }
+        return normalized.prefixes.contains { path.hasPrefix($0) }
+    }
+
+    /// Whether `url` itself or an ancestor directory matches `ignoredPaths`.
+    /// Compares standardized paths and `/private`-expanded canonical forms for
+    /// `/var`, `/tmp`, and `/etc` without resolving leaf symbolic links.
+    static func isIgnored(_ url: URL, ignoredPaths: Set<String>) -> Bool {
+        guard !ignoredPaths.isEmpty, url.isFileURL else { return false }
+        let normalized = normalizedIgnoredPaths(ignoredPaths)
+        guard !normalized.isEmpty else { return false }
+        return isIgnored(url, normalized: normalized)
+    }
+
+    /// Extracts the first directory component relative to `home` when `url` is
+    /// located inside `home/<folder>/...`. Entries placed directly at the root
+    /// of `home/` return `nil`. Normalizes `/var`, `/tmp`, and `/etc` aliases.
+    static func topFolder(for url: URL, home: String = NSHomeDirectory()) -> String? {
+        guard url.isFileURL,
+              let homePath = canonicalPath(home),
+              let filePath = canonicalPath(url.path)
+        else { return nil }
+        let prefix = homePath + "/"
+        guard filePath.hasPrefix(prefix) else { return nil }
+        let relative = filePath.dropFirst(prefix.count)
+        let segments = relative.split(separator: "/", omittingEmptySubsequences: true)
+        guard segments.count >= 2 else { return nil }
+        return String(segments[0])
+    }
+
+    /// Returns the unique, sorted list of top-level home folders represented in
+    /// `result.candidates`, computed purely in memory.
+    static func availableTopFolders(in result: SearchResult,
+                                      home: String = NSHomeDirectory()) -> [String] {
+        var folders = Set<String>()
+        for candidate in result.candidates {
+            if let folder = topFolder(for: candidate.url, home: home) {
+                folders.insert(folder)
+            }
+        }
+        return folders.sorted {
+            let order = $0.localizedStandardCompare($1)
+            if order != .orderedSame { return order == .orderedAscending }
+            return $0 < $1
+        }
+    }
+
+    /// Filters and sorts `result.candidates` purely in memory with no disk walk.
+    static func filteredCandidates(in result: SearchResult,
+                                   home: String = NSHomeDirectory(),
+                                   filter: Filter = Filter()) -> [Candidate] {
+        result.candidates
+            .filter { candidate in
+                if let requiredFolder = filter.topFolder,
+                   topFolder(for: candidate.url, home: home) != requiredFolder {
+                    return false
+                }
+                if let requiredCategory = filter.category,
+                   FileTypeCategory.category(for: candidate) != requiredCategory {
+                    return false
+                }
+                return true
+            }
+            .sorted(by: filter.sortOrder.sortsBefore)
+    }
+
     // MARK: - Search
 
     private static let resourceKeys: [URLResourceKey] = [
@@ -216,22 +425,25 @@ enum LargeFiles {
     ]
 
     /// Walks `home` and lists the files and packages that meet both
-    /// thresholds. Only an explicit request calls this: one walk per call, no
-    /// timer and no polling. Every candidate goes to `onProgress` as it is
-    /// found, so the list fills in instead of waiting for the end; once
-    /// `cancellation` is cancelled the walk stops and returns what it found.
+    /// thresholds while skipping `ignoredPaths`. Only an explicit request calls
+    /// this: one walk per call, no timer and no polling. Every candidate goes to
+    /// `onProgress` as it is found, so the list fills in instead of waiting for
+    /// the end; once `cancellation` is cancelled the walk stops and returns what
+    /// it found.
     static func search(home: String = NSHomeDirectory(),
                        thresholds: Thresholds,
+                       ignoredPaths: Set<String> = [],
                        cancellation: CleanerSupport.ScanCancellation? = nil,
                        onProgress: ((SearchResult) -> Void)? = nil) -> SearchResult {
         let fm = FileManager.default
         let homeURL = URL(fileURLWithPath: home, isDirectory: true).standardizedFileURL
+        let normalizedIgnored = normalizedIgnoredPaths(ignoredPaths)
         var candidates: [Candidate] = []
         var denied: [SpaceMapDenial] = []
 
         func isCancelled() -> Bool { cancellation?.isCancelled == true }
         func snapshot() -> SearchResult {
-            SearchResult(candidates: candidates.sorted { $0.size > $1.size },
+            SearchResult(candidates: candidates.sorted(by: SortOrder.sizeDescending.sortsBefore),
                          denied: denied, cancelled: isCancelled())
         }
 
@@ -240,6 +452,9 @@ enum LargeFiles {
               let homeDevice = SpaceInventory.device(of: homeURL) else {
             return SearchResult(candidates: [], denied: [SpaceMapDenial(url: homeURL, reason: .unavailable)],
                                 cancelled: false)
+        }
+        if isIgnored(homeURL, normalized: normalizedIgnored) {
+            return snapshot()
         }
         guard let enumerator = fm.enumerator(
             at: homeURL,
@@ -258,8 +473,9 @@ enum LargeFiles {
             if isCancelled() { break }
             let values = try? url.resourceValues(forKeys: Set(resourceKeys))
             let isDirectory = values?.isDirectory == true
-            // An excluded folder is never entered, so nothing inside it is read.
-            if exclusion(for: url, home: homeURL, values: values) != nil {
+            // An ignored or excluded folder is never entered, so nothing inside it is read.
+            if isIgnored(url, normalized: normalizedIgnored)
+                || exclusion(for: url, home: homeURL, values: values) != nil {
                 if isDirectory { enumerator.skipDescendants() }
                 continue
             }
@@ -288,16 +504,13 @@ enum LargeFiles {
 
     // MARK: - Removal
 
-    /// Whether the item is still exactly what the scan offered: inside the
-    /// home, not a link, still meeting both thresholds, still outside every
-    /// exclusion and still carrying the identity the scan observed. This runs
-    /// right before each move, so a file replaced in the meantime is refused
-    /// instead of trashed.
-    static func validate(_ candidate: Candidate, home: String = NSHomeDirectory(),
-                         thresholds: Thresholds) -> Bool {
+    private static func validate(_ candidate: Candidate, home: String,
+                                 thresholds: Thresholds,
+                                 normalizedIgnored: NormalizedIgnoredPaths) -> Bool {
         let homeURL = URL(fileURLWithPath: home, isDirectory: true).standardizedFileURL
         let url = candidate.url.standardizedFileURL
         guard url.path.hasPrefix(homeURL.path + "/") else { return false }
+        guard !isIgnored(url, normalized: normalizedIgnored) else { return false }
         guard !UninstallerSupport.isSymbolicLink(url),
               UninstallerSupport.fileIdentity(at: url) == candidate.identity else { return false }
         let values = try? url.resourceValues(forKeys: Set(resourceKeys))
@@ -311,20 +524,36 @@ enum LargeFiles {
         return thresholds.accepts(size: size, modified: modified)
     }
 
+    /// Whether the item is still exactly what the scan offered: inside the
+    /// home, not ignored, not a link, still meeting both thresholds, still
+    /// outside every exclusion and still carrying the identity the scan
+    /// observed. This runs right before each move, so a file replaced in the
+    /// meantime is refused instead of trashed.
+    static func validate(_ candidate: Candidate, home: String = NSHomeDirectory(),
+                         thresholds: Thresholds,
+                         ignoredPaths: Set<String> = []) -> Bool {
+        validate(candidate, home: home, thresholds: thresholds,
+                 normalizedIgnored: normalizedIgnoredPaths(ignoredPaths))
+    }
+
     /// Moves the given items to the Trash through `trash`, one at a time, and
     /// reports each one. Without a confirmation nothing moves at all. Every
-    /// item is revalidated first, so a link, a replaced file or a file that no
-    /// longer meets the thresholds is refused and reported instead of moved.
-    /// Nothing is deleted in place: the Trash is the only destination.
+    /// item is revalidated first, so an ignored path, a link, a replaced file
+    /// or a file that no longer meets the thresholds is refused and reported
+    /// instead of moved. Nothing is deleted in place: the Trash is the only
+    /// destination.
     static func trash(_ candidates: [Candidate],
                       confirmed: Bool,
                       home: String = NSHomeDirectory(),
                       thresholds: Thresholds,
+                      ignoredPaths: Set<String> = [],
                       trash: (URL) throws -> Void) -> [RemovalReport] {
         guard confirmed else { return [] }
+        let normalizedIgnored = normalizedIgnoredPaths(ignoredPaths)
         var reports: [RemovalReport] = []
         for candidate in candidates {
-            guard validate(candidate, home: home, thresholds: thresholds) else {
+            guard validate(candidate, home: home, thresholds: thresholds,
+                           normalizedIgnored: normalizedIgnored) else {
                 reports.append(RemovalReport(url: candidate.url, size: candidate.size, outcome: .refused))
                 continue
             }
