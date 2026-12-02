@@ -234,7 +234,6 @@ class PublishMainTests(unittest.TestCase):
             REPO,
             "--notes",
             str(self.notes),
-            "--smoke-approved",
             "--appcast",
             str(self.appcast),
         ]
@@ -244,7 +243,6 @@ class PublishMainTests(unittest.TestCase):
             argv,
             run_gh=gh or self.gh,
             run=self.fake_run,
-            validate_smoke=lambda path, version: None,
         )
 
     def test_default_cli_does_not_undraft(self):
