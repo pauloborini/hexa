@@ -13,7 +13,7 @@ scope: decisões de produto do hexa (escopo, comportamento, design do notch, lic
 - [uninstaller](docs/decisions/uninstaller.md) — seleção de apps e sobras, lote e atalho selecionar tudo
 - [licenca-e-identidade](docs/decisions/licenca-e-identidade.md) — licença GPL, código-fonte público, release no repositório público, identidade própria e design system
 
-- [versionamento](docs/decisions/versionamento.md) — versão pública inicial, fonte canônica, cobertura do smoke de release, canal e chave do atualizador próprio, DMG único e transição a partir da 0.1.0
+- [versionamento](docs/decisions/versionamento.md) — versão pública inicial, fonte canônica, release sem smoke obrigatório, canal e chave do atualizador próprio, DMG único e transição a partir da 0.1.0
 
 ## Specs (contexto técnico, não decisão)
 

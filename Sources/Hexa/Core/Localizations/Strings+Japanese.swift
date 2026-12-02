@@ -182,6 +182,7 @@ extension Strings {
         ocrCopied: "テキストをコピーしました",
         ocrNoText: "テキストが見つかりません",
         ocrClipboardChanged: "コピーしませんでした：認識中にクリップボードが変更されました",
+        ocrRecognizing: "テキストを認識中…",
         colorPickerName: "カラーピッカー",
         colorPickerCaption: "画面上の任意のピクセルの色を取得し、好みの形式でコピーします。",
         colorPickerFormatLabel: "コピー形式",

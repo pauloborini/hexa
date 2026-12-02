@@ -34,6 +34,12 @@ Norma de implementação do comportamento sob demanda do hexa. Produto vigente: 
 - Marcador de recuperação mantém o helper recuperável após morte do processo até confirmar controle automático. Retries não podem limpar o marcador antes dessa confirmação.
 - Sem sessão nem recuperação, cancelar timers/conexão; o helper encerra ocioso. Resume exige a preferência explícita do usuário.
 
+## Exceção delimitada: preparação do OCR da tela
+
+- Com o OCR instalado, `ScreenTextService` faz uma única leitura de uma imagem mínima no nível `.accurate` ao abrir o app e a cada ativação do módulo (DEC-002). O objetivo é disparar a compilação do modelo pelo macOS antes da primeira captura.
+- Uma preparação por processo e por ativação: sem repetição, timer ou observação. Desativar o módulo zera o estado, para que a próxima ativação prepare de novo.
+- A preparação não autoriza leitura da tela nem outro trabalho em fundo do módulo de captura.
+
 ## Degradação sem dependências
 
 - Sem `brew` no PATH, as seções de pacote/CLI do App Updates nem aparecem (DEC-004): sem erro, sem aviso permanente, sem retry em fundo.

@@ -17,12 +17,24 @@ Fechar contra o critério definido na tarefa (o que prova a mudança), não cont
 
 Além dos gates de build: nenhuma mudança introduz polling em fundo, timer automático ou amostragem fora da visibilidade do painel sem estar nas exceções nominadas de `on-demand-architecture.md`; órfão criado pela mudança (import, alvo, recurso) é removido na mesma mudança.
 
+## Build para teste no app real
+
+Todo build entregue ao operador para testar, inclusive melhoria pontual ou teste rápido, substitui o Hexa instalado mantendo as permissões já concedidas. Pedir as permissões de novo por causa do build é defeito do build.
+
+1. Gerar com `./build.sh --release` sem `HEXA_CODESIGN_IDENTITY`. O script assina com o certificado que satisfaz o requisito designado de `/Applications/hexa.app`; se ele falhar por falta de certificado compatível, parar e informar, sem forçar outra identidade.
+2. Entregar só `build/hexa.app`, com o nome `hexa.app`. Proibido entregar cópia em outra pasta ou com outro nome (`.app-work/private/tmp/`, sufixos como `-candidate`): o operador instala por substituição, e duas instâncias com o mesmo bundle ID travam o desktop (ISSUE-070).
+3. Não abrir o build gerado. Quem instala e abre é o operador, salvo pedido explícito de instalação, que segue a seção abaixo.
+4. Antes de entregar, conferir no bundle: `codesign --verify --deep --strict`, o requisito designado da cópia instalada satisfeito (`codesign --verify --test-requirement`) e `lipo -archs` igual a `arm64`.
+5. Na entrega, informar o caminho, o commit carimbado (`HexaBuildCommit`) e que basta substituir `/Applications/hexa.app`.
+
+Exceção: se a cópia instalada não for Developer ID (Team `TL39VUL8DC`, o das versões publicadas), avisar antes de gerar que o build compatível herda esse desvio e que voltar ao Developer ID pede as permissões uma vez. O operador decide.
+
 ## Atualização local do app instalado
 
 Quando o objetivo inclui instalar um build local sobre uma cópia já instalada:
 
 1. Identificar o caminho real da cópia usada e confirmar se há processo ativo e de onde ele executa. Não presumir que `build/hexa.app` é a instalação em uso.
-2. Conferir a identidade de assinatura e o designated requirement do bundle instalado. Construir o novo bundle com a mesma identidade, bundle ID e requisito de código. No macOS 27, `MenuBarHiding` exige Developer ID; o `build.sh` pode selecionar Apple Development por padrão, então use `HEXA_CODESIGN_IDENTITY` para forçar a identidade instalada quando necessário.
+2. Conferir a identidade de assinatura e o designated requirement do bundle instalado. Construir o novo bundle com a mesma identidade, bundle ID e requisito de código. Sem `HEXA_CODESIGN_IDENTITY`, o `build.sh` escolhe o certificado do Keychain que satisfaz o requisito de `/Applications/hexa.app` (outro caminho via `HEXA_INSTALLED_APP`) e falha se nenhum satisfizer, em vez de gerar um bundle que perde as permissões. No macOS 27, `MenuBarHiding` exige Developer ID.
 3. Antes da substituição, guardar uma cópia recuperável do bundle em `.app-work/private/tmp/` e provar que o caminho está ignorado por Git. Preferências do usuário ficam fora do bundle e não devem ser apagadas.
 4. Encerrar o app normalmente. Não substituir um bundle que ainda esteja em execução nem forçar o encerramento se houver operação ou documento com risco de perda.
 5. Substituir o bundle instalado por inteiro no mesmo caminho, sem manter uma segunda instância e sem copiar por cima de modo que mescle arquivos antigos com novos. Não editar nem remover registros de privacidade e segurança do macOS como parte da instalação.

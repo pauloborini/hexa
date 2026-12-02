@@ -85,6 +85,34 @@ BUNDLE_VERSION="${RELEASE_VERSION%%-*}"
 # Identifica o helper efetivamente compilado, inclusive duas trees dirty distintas.
 HELPER_VERSION="$(shasum -a 256 "$HELPER" | awk '{print $1}')"
 SIGN_IDENTITY="${HEXA_CODESIGN_IDENTITY:-}"
+# O macOS amarra as permissões (Acessibilidade, Gravação de Tela, etc.) ao
+# requisito designado da assinatura. Sem identidade explícita, o bundle sai
+# assinado com o certificado que satisfaz o requisito da cópia instalada,
+# para substituí-la sem pedir as permissões de novo. Cada candidata assina um
+# binário descartável com o mesmo identificador e é testada contra o requisito.
+INSTALLED_APP="${HEXA_INSTALLED_APP:-/Applications/hexa.app}"
+if [ -z "$SIGN_IDENTITY" ] && [ "$PROBE" != true ] && [ -d "$INSTALLED_APP" ]; then
+  INSTALLED_REQUIREMENT="$(codesign -d -r- "$INSTALLED_APP" 2>&1 | sed -n 's/^designated => //p')"
+  if [ -n "$INSTALLED_REQUIREMENT" ]; then
+    PROBE_DIR="$(mktemp -d)"
+    trap 'rm -rf "$PROBE_DIR"' EXIT
+    MATCHING_IDENTITIES=()
+    for candidate in $(security find-identity -v -p codesigning | awk '/^[[:space:]]*[0-9]+\)/ {print $2}'); do
+      cp /usr/bin/true "$PROBE_DIR/probe"
+      if codesign --force --timestamp=none --sign "$candidate" --identifier "$BUNDLE_ID" "$PROBE_DIR/probe" >/dev/null 2>&1 \
+        && codesign --verify --test-requirement="=$INSTALLED_REQUIREMENT" "$PROBE_DIR/probe" >/dev/null 2>&1; then
+        MATCHING_IDENTITIES+=("$candidate")
+      fi
+    done
+    if [ "${#MATCHING_IDENTITIES[@]}" -ge 1 ]; then
+      SIGN_IDENTITY="${MATCHING_IDENTITIES[0]}"
+      echo "==> assinatura compatível com $INSTALLED_APP (as permissões concedidas continuam valendo)"
+    else
+      echo "erro: nenhum certificado do Keychain satisfaz o requisito de $INSTALLED_APP; um bundle com outra assinatura perde as permissões concedidas. Defina HEXA_CODESIGN_IDENTITY para assinar mesmo assim." >&2
+      exit 1
+    fi
+  fi
+fi
 if [ -z "$SIGN_IDENTITY" ]; then
   # Prefere o certificado do mantenedor; o Team ID é público, não é credencial.
   SIGNING_TEAM_ID="${HEXA_CODESIGN_TEAM_ID:-3BM68QCBGK}"

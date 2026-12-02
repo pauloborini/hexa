@@ -173,6 +173,7 @@ extension Strings {
         ocrCopied: "Текст скопійовано",
         ocrNoText: "Текст не знайдено",
         ocrClipboardChanged: "Не скопійовано: буфер обміну змінився під час розпізнавання",
+        ocrRecognizing: "Розпізнавання тексту…",
         colorPickerName: "Піпетка кольору",
         colorPickerCaption: "Візьміть колір будь-якого пікселя на екрані та скопіюйте його в обраному форматі.",
         colorPickerFormatLabel: "Формат копіювання",

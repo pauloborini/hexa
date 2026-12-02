@@ -182,6 +182,7 @@ extension Strings {
         ocrCopied: "Metin kopyalandı",
         ocrNoText: "Metin bulunamadı",
         ocrClipboardChanged: "Kopyalanmadı: tanıma sırasında pano değişti",
+        ocrRecognizing: "Metin tanınıyor…",
         colorPickerName: "Renk damlalığı",
         colorPickerCaption: "Ekrandaki herhangi bir pikselin rengini alın ve istediğiniz biçimde kopyalayın.",
         colorPickerFormatLabel: "Kopyalama biçimi",

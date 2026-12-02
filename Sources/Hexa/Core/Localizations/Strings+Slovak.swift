@@ -182,6 +182,7 @@ extension Strings {
         ocrCopied: "Text skopírovaný",
         ocrNoText: "Nenašiel sa žiadny text",
         ocrClipboardChanged: "Neskopírované: schránka sa počas rozpoznávania zmenila",
+        ocrRecognizing: "Rozpoznáva sa text…",
         colorPickerName: "Výber farby",
         colorPickerCaption: "Zoberte farbu ľubovoľného pixelu na obrazovke a skopírujte ju vo svojom obľúbenom formáte.",
         colorPickerFormatLabel: "Formát kopírovania",
