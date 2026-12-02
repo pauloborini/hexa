@@ -21,6 +21,8 @@ enum QuickToolHUD {
     /// Bumped by every show(). A dismiss whose fade-out was overtaken by a
     /// newer show() must not order the panel out from its completion handler.
     private static var generation = 0
+    /// The show() generation of the progress message on screen, if any.
+    private static var progressGeneration: Int?
 
     /// The confirmation panel, when one is on screen. A recording in progress
     /// leaves it out of the picture; nothing else needs to know it exists.
@@ -41,6 +43,33 @@ enum QuickToolHUD {
             DispatchQueue.main.async { show(icon: icon, message: message, swatch: swatch) }
             return
         }
+        present(messageContent(icon: icon, message: message, swatch: swatch), dismissAfter: 1.5)
+    }
+
+    /// A message for work still running. It stays up until the next message
+    /// replaces it or `dismissProgress()` takes it down, so a wait of unknown
+    /// length never looks finished or dead.
+    static func showProgress(icon: String, message: String) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { showProgress(icon: icon, message: message) }
+            return
+        }
+        present(messageContent(icon: icon, message: message, swatch: nil), dismissAfter: nil)
+        progressGeneration = generation
+    }
+
+    /// Takes the progress message down, unless a newer message replaced it.
+    static func dismissProgress() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { dismissProgress() }
+            return
+        }
+        guard let shown = progressGeneration, shown == generation else { return }
+        progressGeneration = nil
+        dismiss()
+    }
+
+    private static func messageContent(icon: String, message: String, swatch: NSColor?) -> AnyView {
         let content = HStack(spacing: 8) {
             if let swatch {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
@@ -75,7 +104,7 @@ enum QuickToolHUD {
         .padding(.vertical, 9)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-        present(AnyView(content), dismissAfter: 1.5)
+        return AnyView(content)
     }
 
     static func showCountdown(_ value: Int) {
@@ -163,7 +192,7 @@ enum QuickToolHUD {
     }
 
     private static func present(_ content: AnyView,
-                                dismissAfter: Double,
+                                dismissAfter: Double?,
                                 windowShadow: Bool = true) {
         let host = NSHostingController(rootView: content)
         host.view.layoutSubtreeIfNeeded()
@@ -188,6 +217,9 @@ enum QuickToolHUD {
         }
 
         dismissWork?.cancel()
+        dismissWork = nil
+        progressGeneration = nil
+        guard let dismissAfter else { return }
         let work = DispatchWorkItem { dismiss() }
         dismissWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + dismissAfter, execute: work)

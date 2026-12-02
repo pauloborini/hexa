@@ -182,6 +182,7 @@ extension Strings {
         ocrCopied: "텍스트를 복사했습니다",
         ocrNoText: "텍스트를 찾을 수 없습니다",
         ocrClipboardChanged: "복사하지 못했습니다: 인식 중에 클립보드가 변경되었습니다",
+        ocrRecognizing: "텍스트 인식 중…",
         colorPickerName: "색상 선택기",
         colorPickerCaption: "화면의 모든 픽셀 색상을 가져와 원하는 형식으로 복사합니다.",
         colorPickerFormatLabel: "복사 형식",

@@ -422,6 +422,7 @@ struct Strings {
     let ocrCopied: String
     let ocrNoText: String
     let ocrClipboardChanged: String
+    let ocrRecognizing: String
     let colorPickerName: String
     let colorPickerCaption: String
     let colorPickerFormatLabel: String
@@ -1467,6 +1468,7 @@ extension Strings {
         ocrCopied: "Texto copiado",
         ocrNoText: "Nenhum texto encontrado",
         ocrClipboardChanged: "Não copiado: a área de transferência mudou durante o reconhecimento",
+        ocrRecognizing: "Reconhecendo texto…",
         colorPickerName: "Conta-gotas de cor",
         colorPickerCaption: "Capture a cor de qualquer pixel da tela e copie no formato que preferir.",
         colorPickerFormatLabel: "Formato copiado",
@@ -2477,6 +2479,7 @@ extension Strings {
         ocrCopied: "Text copied",
         ocrNoText: "No text found",
         ocrClipboardChanged: "Not copied: the clipboard changed during recognition",
+        ocrRecognizing: "Recognizing text…",
         colorPickerName: "Color picker",
         colorPickerCaption: "Grab the color of any pixel on screen and copy it in your favorite format.",
         colorPickerFormatLabel: "Copied format",

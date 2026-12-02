@@ -3,6 +3,7 @@
 // Copyright (C) 2026 Paulo Borini
 
 import AppKit
+import CoreText
 import Vision
 
 /// Screen OCR: the user picks an area on the app's own capture surface, the
@@ -18,14 +19,25 @@ final class ScreenTextService: ObservableObject {
     static let shared = ScreenTextService()
 
     private var recognitionGeneration = 0
+    /// Set once the recognition model was prepared for the current
+    /// activation; turning the tool off clears it so the next activation
+    /// prepares again (DEC-002 exception).
+    private var modelPreparationRequested = false
+
+    /// How long a recognition may run before the HUD says it is still
+    /// working. A prepared model answers well inside it.
+    private static let progressDelay: TimeInterval = 0.5
 
     private init() {}
 
+    /// Runs at launch with the tool installed and on every activation.
     func syncWithPreferences() {
         guard AppFeature.screenOCR.isAvailable else {
+            modelPreparationRequested = false
             cancelSession()
             return
         }
+        prepareRecognitionModel()
     }
 
     func suspend() {
@@ -34,6 +46,62 @@ final class ScreenTextService: ObservableObject {
 
     private func cancelSession() {
         recognitionGeneration += 1
+        QuickToolHUD.dismissProgress()
+    }
+
+    /// macOS compiles the accurate text model on its first use by each build
+    /// of the app, which takes from 20 s to over a minute and blocks every
+    /// recognition in the process meanwhile (ISSUE-068). One read of a tiny
+    /// image with text, configured like a real capture, starts that work
+    /// before the person needs it. A blank image would prepare only part of
+    /// the pipeline: the recognizer is compiled only once text is detected.
+    private func prepareRecognitionModel() {
+        guard !modelPreparationRequested else { return }
+        modelPreparationRequested = true
+        let languages = HexaTextRecognition.recognitionLanguages(for: L10n.shared.language.rawValue)
+        // The compile runs at the requester's priority. Waiting at a lower
+        // one would only lengthen the window in which a capture is blocked.
+        DispatchQueue.global(qos: .userInitiated).async {
+            autoreleasepool {
+                guard let image = Self.preparationImage() else { return }
+                _ = Self.recognizedLines(in: [ImageTile(image: image,
+                                                        topPx: 0,
+                                                        heightPx: image.height,
+                                                        ownedTopPx: 0,
+                                                        ownedBottomPx: Double(image.height))],
+                                         totalHeight: image.height,
+                                         level: .accurate,
+                                         automaticallyDetectLanguage: true,
+                                         preferredLanguages: languages)
+            }
+        }
+    }
+
+    /// Dark text on white, drawn with Core Text so it is safe off the main
+    /// thread.
+    private static func preparationImage() -> CGImage? {
+        let width = 160
+        let height = 40
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil,
+                                      width: width,
+                                      height: height,
+                                      bitsPerComponent: 8,
+                                      bytesPerRow: 0,
+                                      space: colorSpace,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let font = CTFontCreateUIFontForLanguage(.system, 22, nil)
+            ?? CTFontCreateWithName("Helvetica" as CFString, 22, nil)
+        let text = NSAttributedString(string: "Hexa", attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 0, alpha: 1)
+        ])
+        context.textPosition = CGPoint(x: 8, y: 12)
+        CTLineDraw(CTLineCreateWithAttributedString(text), context)
+        return context.makeImage()
     }
 
     func capture() {
@@ -58,6 +126,13 @@ final class ScreenTextService: ObservableObject {
         let detectQRCodes = UserDefaults.standard.bool(forKey: DefaultsKey.screenOCRDetectQRCodes)
         let removeLineBreaks = UserDefaults.standard.bool(forKey: DefaultsKey.screenOCRRemoveLineBreaks)
         let fallbackLanguages = HexaTextRecognition.recognitionLanguages(for: L10n.shared.language.rawValue)
+        // Without a word on screen a slow recognition reads as a dead tool,
+        // and capturing again only queues another one behind it.
+        let progress = DispatchWorkItem { [weak self] in
+            guard let self, self.recognitionGeneration == generation else { return }
+            QuickToolHUD.showProgress(icon: "text.viewfinder", message: L10n.shared.s.ocrRecognizing)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.progressDelay, execute: progress)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let outcome = autoreleasepool {
                 ScreenTextService.outcome(for: image,
@@ -66,10 +141,12 @@ final class ScreenTextService: ObservableObject {
                                           fallbackLanguages: fallbackLanguages)
             }
             DispatchQueue.main.async { [weak self] in
+                progress.cancel()
                 guard let self, self.recognitionGeneration == generation else { return }
                 let strings = L10n.shared.s
                 switch outcome {
                 case .qr(let reading):
+                    QuickToolHUD.dismissProgress()
                     // Show what the code holds instead of copying it blindly;
                     // the panel offers copy and, for a link, open.
                     QRResultController.shared.show(reading: reading)

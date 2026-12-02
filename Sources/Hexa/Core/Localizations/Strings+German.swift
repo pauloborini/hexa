@@ -182,6 +182,7 @@ extension Strings {
         ocrCopied: "Text kopiert",
         ocrNoText: "Kein Text gefunden",
         ocrClipboardChanged: "Nicht kopiert: Die Zwischenablage wurde während der Erkennung geändert",
+        ocrRecognizing: "Text wird erkannt…",
         colorPickerName: "Farbpipette",
         colorPickerCaption: "Greife die Farbe jedes Pixels auf dem Bildschirm ab und kopiere sie im gewünschten Format.",
         colorPickerFormatLabel: "Kopiertes Format",

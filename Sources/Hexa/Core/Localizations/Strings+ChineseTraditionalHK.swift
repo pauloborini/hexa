@@ -182,6 +182,7 @@ extension Strings {
         ocrCopied: "文字已拷貝",
         ocrNoText: "未找到文字",
         ocrClipboardChanged: "未拷貝：識別期間剪貼簿已變更",
+        ocrRecognizing: "正在辨識文字…",
         colorPickerName: "顏色吸管",
         colorPickerCaption: "取得螢幕上任意像素的顏色，並以你喜歡的格式拷貝。",
         colorPickerFormatLabel: "拷貝格式",
