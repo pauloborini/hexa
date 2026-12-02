@@ -3,6 +3,128 @@
 
 # Changelog
 
+## [0.5.1] - 2026-12-02
+
+<!-- locale: en-US -->
+### Copy text from screen
+- Text recognition is prepared when the app opens and each time you turn the tool on, so the first capture copies the text right away.
+- A "Recognizing text…" message appears when a reading takes longer.
+
+### Fixes
+- The settings sidebar buttons and the About actions now expose their names to VoiceOver.
+
+<!-- locale: pt-BR -->
+### Copiar texto da tela
+- O reconhecimento de texto é preparado ao abrir o app e sempre que você ativa a ferramenta, então a primeira captura já copia o texto na hora.
+- A mensagem "Reconhecendo texto…" aparece quando uma leitura demora mais.
+
+### Correções
+- Os botões da barra lateral dos ajustes e as ações de Sobre agora informam o nome ao VoiceOver.
+
+<!-- locale: tr -->
+### Ekrandaki metni kopyala
+- Metin tanıma, uygulama açıldığında ve aracı her açtığınızda hazırlanır; böylece ilk yakalama metni hemen kopyalar.
+- Bir okuma uzun sürdüğünde "Metin tanınıyor…" mesajı görünür.
+
+### Düzeltmeler
+- Ayarlar kenar çubuğundaki düğmeler ve Hakkında eylemleri artık adlarını VoiceOver'a bildirir.
+
+<!-- locale: ru -->
+### Скопировать текст с экрана
+- Распознавание текста готовится при запуске приложения и каждый раз, когда вы включаете инструмент, поэтому первый захват сразу копирует текст.
+- Сообщение «Распознавание текста…» появляется, если чтение занимает больше времени.
+
+### Исправления
+- Кнопки боковой панели настроек и действия в разделе «О программе» теперь сообщают свои названия VoiceOver.
+
+<!-- locale: es -->
+### Copiar texto de la pantalla
+- El reconocimiento de texto se prepara al abrir la app y cada vez que activas la herramienta, así que la primera captura copia el texto al instante.
+- El mensaje "Reconociendo texto…" aparece cuando una lectura tarda más.
+
+### Correcciones
+- Los botones de la barra lateral de ajustes y las acciones de Acerca de ahora informan su nombre a VoiceOver.
+
+<!-- locale: sk -->
+### Kopírovať text z obrazovky
+- Rozpoznávanie textu sa pripraví pri otvorení aplikácie a vždy, keď nástroj zapnete, takže prvé zachytenie skopíruje text okamžite.
+- Keď čítanie trvá dlhšie, zobrazí sa správa „Rozpoznáva sa text…“.
+
+### Opravy
+- Tlačidlá bočného panela nastavení a akcie v časti O aplikácii teraz oznamujú svoje názvy funkcii VoiceOver.
+
+<!-- locale: de -->
+### Text vom Bildschirm kopieren
+- Die Texterkennung wird beim Öffnen der App und bei jedem Einschalten des Werkzeugs vorbereitet, sodass die erste Aufnahme den Text sofort kopiert.
+- Die Meldung „Text wird erkannt…“ erscheint, wenn ein Lesevorgang länger dauert.
+
+### Fehlerbehebungen
+- Die Schaltflächen der Seitenleiste in den Einstellungen und die Aktionen unter Über melden ihre Namen jetzt an VoiceOver.
+
+<!-- locale: fr -->
+### Copier le texte à l’écran
+- La reconnaissance du texte est préparée à l’ouverture de l’app et chaque fois que vous activez l’outil, si bien que la première capture copie le texte immédiatement.
+- Le message « Reconnaissance du texte… » s’affiche quand une lecture prend plus de temps.
+
+### Corrections
+- Les boutons de la barre latérale des réglages et les actions de la section À propos annoncent désormais leur nom à VoiceOver.
+
+<!-- locale: it -->
+### Copia testo dallo schermo
+- Il riconoscimento del testo viene preparato all’apertura dell’app e ogni volta che attivi lo strumento, così la prima acquisizione copia subito il testo.
+- Il messaggio "Riconoscimento del testo…" appare quando una lettura richiede più tempo.
+
+### Correzioni
+- I pulsanti della barra laterale delle impostazioni e le azioni di Informazioni ora comunicano il proprio nome a VoiceOver.
+
+<!-- locale: ja -->
+### 画面のテキストをコピー
+- テキスト認識はアプリの起動時とツールをオンにするたびに準備されるため、最初のキャプチャからすぐにテキストをコピーできます。
+- 読み取りに時間がかかる場合は「テキストを認識中…」と表示されます。
+
+### 修正
+- 設定のサイドバーのボタンと「情報」のアクションが VoiceOver に名前を伝えるようになりました。
+
+<!-- locale: ko -->
+### 화면의 텍스트 복사
+- 텍스트 인식은 앱을 열 때와 도구를 켤 때마다 준비되므로 첫 캡처부터 바로 텍스트를 복사합니다.
+- 읽기가 오래 걸리면 "텍스트 인식 중…" 메시지가 표시됩니다.
+
+### 수정 사항
+- 설정 사이드바 버튼과 정보 화면의 동작이 이제 VoiceOver에 이름을 알려 줍니다.
+
+<!-- locale: uk -->
+### Скопіювати текст з екрана
+- Розпізнавання тексту готується під час запуску застосунку і щоразу, коли ви вмикаєте інструмент, тож перше захоплення одразу копіює текст.
+- Повідомлення «Розпізнавання тексту…» з'являється, коли читання триває довше.
+
+### Виправлення
+- Кнопки бічної панелі налаштувань і дії в розділі «Про програму» тепер повідомляють свої назви VoiceOver.
+
+<!-- locale: zh-Hans -->
+### 拷贝屏幕文字
+- 文字识别会在打开应用时以及每次开启该工具时预先准备，因此第一次截取就能立即拷贝文字。
+- 识别耗时较长时会显示"正在识别文字…"。
+
+### 修复
+- 设置边栏按钮和"关于"中的操作现在会向 VoiceOver 提供名称。
+
+<!-- locale: zh-TW -->
+### 拷貝螢幕文字
+- 文字辨識會在開啟 App 時以及每次開啟此工具時預先準備，因此第一次擷取就能立即拷貝文字。
+- 辨識耗時較長時會顯示「正在辨識文字…」。
+
+### 修正
+- 設定側邊欄按鈕和「關於」中的動作現在會向 VoiceOver 提供名稱。
+
+<!-- locale: zh-HK -->
+### 拷貝螢幕文字
+- 文字辨識會在開啟 App 時以及每次開啟此工具時預先準備，因此第一次擷取就能即時拷貝文字。
+- 辨識需時較長時會顯示「正在辨識文字…」。
+
+### 修正
+- 設定側邊欄按鈕和「關於」中的動作現在會向 VoiceOver 提供名稱。
+
 ## [0.5.0] - 2026-12-01
 
 <!-- locale: en-US -->
