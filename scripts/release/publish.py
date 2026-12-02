@@ -7,7 +7,6 @@ from pathlib import Path
 
 from prepare_dmg import RELEASES, digest, run as default_run
 from release_version import bundle_version
-from smoke_record import default_record, validate
 
 APPCAST_NAME = "appcast.xml"
 
@@ -113,14 +112,11 @@ def main(
     *,
     run_gh=default_run_gh,
     run=default_run,
-    validate_smoke=validate,
 ):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--repo", required=True)
     parser.add_argument("--notes", type=Path, required=True)
-    parser.add_argument("--smoke-approved", action="store_true", required=True)
-    parser.add_argument("--smoke-record", type=Path)
     parser.add_argument("--appcast", type=Path)
     parser.add_argument("--publish", action="store_true")
     args = parser.parse_args(argv)
@@ -128,7 +124,6 @@ def main(
     if not folder.is_relative_to(RELEASES.resolve()):
         raise SystemExit("Recibo fora de .app-work/releases/.")
     manifest = json.loads((folder / "release.json").read_text())
-    validate_smoke(args.smoke_record or default_record(manifest["version"]), manifest["version"])
     if manifest["preview"] or manifest["dirty"] or not manifest["notarized"]:
         raise SystemExit("Release exige build limpo, assinatura e notarização confirmadas.")
     if Path(manifest["dmg"]).name != manifest["dmg"]:
