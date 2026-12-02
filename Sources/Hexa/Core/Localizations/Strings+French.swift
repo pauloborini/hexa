@@ -182,6 +182,7 @@ extension Strings {
         ocrCopied: "Texte copié",
         ocrNoText: "Aucun texte trouvé",
         ocrClipboardChanged: "Non copié : le presse-papiers a changé pendant la reconnaissance",
+        ocrRecognizing: "Reconnaissance du texte…",
         colorPickerName: "Pipette de couleur",
         colorPickerCaption: "Capturez la couleur de n’importe quel pixel de l’écran et copiez-la dans le format de votre choix.",
         colorPickerFormatLabel: "Format copié",

@@ -182,6 +182,7 @@ extension Strings {
         ocrCopied: "Testo copiato",
         ocrNoText: "Nessun testo trovato",
         ocrClipboardChanged: "Non copiato: gli appunti sono cambiati durante il riconoscimento",
+        ocrRecognizing: "Riconoscimento del testo…",
         colorPickerName: "Contagocce colore",
         colorPickerCaption: "Cattura il colore di qualsiasi pixel sullo schermo e copialo nel formato che preferisci.",
         colorPickerFormatLabel: "Formato copiato",

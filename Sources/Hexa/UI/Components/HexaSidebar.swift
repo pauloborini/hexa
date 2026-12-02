@@ -47,6 +47,7 @@ struct HexaSidebarRow: View {
             .contentShape(RoundedRectangle(cornerRadius: HexaTheme.Radius.control, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
         .onHover { isHovered = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

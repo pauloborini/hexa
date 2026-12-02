@@ -81,12 +81,14 @@ struct AboutSettings: View {
             } label: {
                 Label(l10n.s.obRedoOnboarding, hexaIcon: "sparkles")
             }
+            .accessibilityLabel(l10n.s.obRedoOnboarding)
             .buttonStyle(HexaActionButtonStyle())
             Button {
                 selfUpdate.requestCheck()
             } label: {
                 Label(l10n.s.checkForUpdates, hexaIcon: "arrow.clockwise")
             }
+            .accessibilityLabel(l10n.s.checkForUpdates)
             .buttonStyle(HexaActionButtonStyle())
             .disabled(selfUpdate.status == .checking)
             if selfUpdate.status == .checking {
@@ -106,6 +108,7 @@ struct AboutSettings: View {
             } label: {
                 Label(l10n.s.downloadLatestRelease, hexaIcon: "download")
             }
+            .accessibilityLabel(l10n.s.downloadLatestRelease)
             .buttonStyle(HexaActionButtonStyle())
             Text(AppInfo.copyright)
                 .font(.hexa(.micro))
@@ -135,6 +138,7 @@ struct AboutSettings: View {
             } label: {
                 Label(l10n.s.donateButton, hexaIcon: "cup.and.saucer.fill")
             }
+            .accessibilityLabel(l10n.s.donateButton)
             .buttonStyle(HexaActionButtonStyle())
 
             VStack(spacing: HexaTheme.Spacing.s) {
@@ -149,6 +153,7 @@ struct AboutSettings: View {
                 } label: {
                     Label(l10n.s.supportIntroStarButton, hexaIcon: "star.fill")
                 }
+                .accessibilityLabel(l10n.s.supportIntroStarButton)
                 .buttonStyle(HexaActionButtonStyle())
             }
             .frame(maxWidth: .infinity)

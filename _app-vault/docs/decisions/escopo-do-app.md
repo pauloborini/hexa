@@ -29,6 +29,9 @@ _Alterado 2026-10-09 — era: sem exceção nominada para o Mixer. Motivo: audit
 Exceção explícita para o agendamento do Cleaner habilitado pelo operador: com frequência configurada explicitamente (padrão "off"), o CleanerScheduler mantém o timer do agendamento, executa scan e limpeza selecionada no máximo uma vez por dia e pode avisar em fundo, apenas com uma superfície do hexa visível. Sem agendamento configurado, nada roda.
 _Alterado 2026-10-11 — era: sem exceção nominada para o agendamento do Cleaner. Motivo: a regra de engenharia (`project-rules/rules/on-demand-architecture.md`) já normatiza o scheduler com opt-in explícito; operador registrou a isenção._
 
+Exceção explícita para o OCR da tela instalado: o hexa prepara o modelo de reconhecimento de texto do macOS com uma única leitura de uma imagem mínima ao abrir o app e sempre que o usuário ativa o OCR. É uma preparação pontual, sem repetição, timer ou observação; com o OCR desativado, nada roda.
+_Alterado 2026-12-02 — era: sem exceção nominada para o OCR da tela. Motivo: o macOS compila o modelo na primeira leitura de cada build (20 a 110 s) e bloqueia o OCR nesse intervalo; o operador autorizou preparar na abertura e na ativação (ISSUE-068)._
+
 ### DEC-003 — Menu bar configurável
 
 O usuário escolhe o que ocupa a menu bar: leituras de monitor (temperaturas e uso, limitadas ao escopo do DEC-001) ou o ícone do app. Leituras na menu bar são opt-in e a única amostragem geral de monitor em fundo permitida. As atividades compactas da Dynamic Island seguem a exceção delimitada em DEC-002. Ajuste do operador à proposta original de "ícone único".
