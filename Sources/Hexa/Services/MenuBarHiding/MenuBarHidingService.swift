@@ -27,7 +27,10 @@ final class MenuBarHidingService: ObservableObject {
 
     @Published private(set) var isRunning = false
     @Published private(set) var state: State = .expanded {
-        didSet { applySeparatorLengthForCurrentState() }
+        didSet {
+            applySeparatorLengthForCurrentState()
+            syncClockMonitor()
+        }
     }
     @Published private(set) var itemsInSections: [MenuBarSection: [String]] = [:]
     @Published private(set) var shortcutRegistrationFailed = false
@@ -49,6 +52,27 @@ final class MenuBarHidingService: ObservableObject {
     private var activationGeneration: UInt = 0
     private var inventoryInFlight = false
     private var pendingHide = false
+    private var clockMonitor: Any?
+    private var clockClickedFrame: CGRect?
+    /// Bumped whenever a clock expansion ends, so the steps it still owes
+    /// are dropped.
+    private var clockFlowToken: UInt = 0
+    /// What opened the hidden section. Only an expansion the clock started
+    /// closes again with Notification Center; a manual one follows the
+    /// user's delay and is never closed by the panel.
+    private var expansionOrigin: ExpansionOrigin = .manual
+    private var notificationCenterWatch: NotificationCenterCloseWatch?
+    /// The last click during a clock expansion, in AppKit coordinates. A
+    /// click in the bar that closes the panel means the person is using the
+    /// bar, so the section then follows the user's delay instead.
+    private var lastClockExpansionClick: (location: CGPoint, time: Date)?
+    /// How recent that click must be to count as what closed the panel.
+    private static let panelCloseClickWindow: TimeInterval = 1
+
+    private enum ExpansionOrigin {
+        case manual
+        case clockPress
+    }
     private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     /// The layout the current restriction was built from. Reused when opening
     /// the hidden section: items that are hidden report stale frames, so a
@@ -110,6 +134,7 @@ final class MenuBarHidingService: ObservableObject {
         rehideTimer?.invalidate()
         rehideTimer = nil
         removeInteractionMonitor()
+        endClockExpansion()
         activationTimer?.cancel()
         activationTimer = nil
         activationGeneration &+= 1
@@ -184,6 +209,7 @@ final class MenuBarHidingService: ObservableObject {
         rehideTimer?.invalidate()
         rehideTimer = nil
         removeInteractionMonitor()
+        endClockExpansion()
         guard engineKind != .unavailable else {
             releaseAssertion()
             state = .unavailable(text.unavailable)
@@ -211,14 +237,18 @@ final class MenuBarHidingService: ObservableObject {
         }
     }
 
-    /// Opens the hidden section until the chosen delay or interaction ends.
-    func reveal() {
+    /// Opens the hidden section. A manual opening lasts until the chosen
+    /// delay or interaction ends; one the clock started lasts while
+    /// Notification Center is open, and the clock flow owns its end.
+    private func reveal(origin: ExpansionOrigin = .manual) {
         guard isRunning else { return }
         rehideTimer?.invalidate()
         // A hide still reading the bar, or an activate still in flight, must
         // not close the section again after this click asked to open it.
         pendingHide = false
         removeInteractionMonitor()
+        endClockExpansion()
+        expansionOrigin = origin
         activationTimer?.cancel()
         activationTimer = nil
         activationGeneration &+= 1
@@ -233,6 +263,10 @@ final class MenuBarHidingService: ObservableObject {
             state = .expanded
             applySeparatorLengthForCurrentState(collapsed: false)
         case .unavailable:
+            return
+        }
+        guard origin == .manual else {
+            installInteractionMonitor()
             return
         }
         scheduleRehide()
@@ -265,7 +299,7 @@ final class MenuBarHidingService: ObservableObject {
 
     /// Re-arms the countdown when the choice changes while the section is open.
     func rehideDelayDidChange() {
-        guard isRunning, state == .expanded else { return }
+        guard isRunning, state == .expanded, expansionOrigin == .manual else { return }
         restartRehideTimer()
     }
 
@@ -276,6 +310,12 @@ final class MenuBarHidingService: ObservableObject {
         // `hide()` removes the monitors; a click already queued must not
         // restart a countdown for a section that is closing.
         guard isRunning, state == .expanded, !interactionMonitors.isEmpty else { return }
+        // While the clock expansion lasts, the panel's close decides; a
+        // click only says where the person was when it closed.
+        if expansionOrigin == .clockPress {
+            if !isKey { lastClockExpansionClick = (location, Date()) }
+            return
+        }
         switch MenuBarHidingSupport.revealDecision(
             isKey: isKey,
             keyCode: keyCode,
@@ -321,6 +361,130 @@ final class MenuBarHidingService: ObservableObject {
             screen.frame.contains(point)
                 && point.y >= screen.frame.maxY - NSStatusBar.system.thickness
         }
+    }
+
+    // MARK: - Clock clicks under the restriction
+
+    /// While the restriction is held on macOS 27, MenuBarAgent ignores clicks
+    /// on the clock and Notification Center cannot open. The monitor exists
+    /// only in that state: it is event-driven, not a timer, and the whole
+    /// flow is work started by the user's own click.
+    private func syncClockMonitor() {
+        let wanted = isRunning && engineKind == .visibilityRestriction && state == .collapsed
+        if wanted, clockMonitor == nil {
+            clockMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
+                    self?.handleClockEvent(event)
+                }
+        } else if !wanted, let monitor = clockMonitor {
+            NSEvent.removeMonitor(monitor)
+            clockMonitor = nil
+            clockClickedFrame = nil
+        }
+    }
+
+    /// The press is armed when the click begins on the clock with the panel
+    /// closed and fires when it ends there, so a drag off the clock or a
+    /// click that closes the open panel replays nothing. A click on the clock
+    /// with the panel open closes it by itself, restriction or not.
+    private func handleClockEvent(_ event: NSEvent) {
+        guard let location = event.cgEvent?.location else { return }
+        let isLeftToRight = NSApp.userInterfaceLayoutDirection != .rightToLeft
+        switch event.type {
+        case .leftMouseDown:
+            clockClickedFrame = nil
+            // ⌘-drag rearranges the bar and ⌃-click is a right click.
+            guard event.modifierFlags.isDisjoint(with: [.command, .control]),
+                  MenuBarClock.isInMenuBarStrip(location),
+                  let frame = MenuBarClock.clockFrame(containing: location, isLeftToRight: isLeftToRight),
+                  !MenuBarClock.isNotificationCenterOpen(minimumHeight: MenuBarClock.minimumPanelHeight)
+            else { return }
+            clockClickedFrame = frame
+        case .leftMouseUp:
+            defer { clockClickedFrame = nil }
+            guard let frame = clockClickedFrame,
+                  MenuBarClockGeometry.isOnClock(location, frame: frame, isLeftToRight: isLeftToRight)
+            else { return }
+            expandForClockPress(at: location, isLeftToRight: isLeftToRight)
+        default:
+            break
+        }
+    }
+
+    /// One click on the clock opens the hidden section and replays the click
+    /// once macOS has applied the lift, so Notification Center opens with the
+    /// hidden icons out. They stay out while the panel is open and go back
+    /// when it closes. A press that opened nothing is tried once more; when
+    /// nothing opens, or the clock cannot be found, the section closes again.
+    /// Leaving the expansion any other way (the arrow, the shortcut, turning
+    /// the module off) ends the flow and its watch.
+    private func expandForClockPress(at location: CGPoint, isLeftToRight: Bool) {
+        guard isRunning, state == .collapsed, assertion != nil else { return }
+        reveal(origin: .clockPress)
+        let token = clockFlowToken
+        pressClock(at: location, isLeftToRight: isLeftToRight, isRetry: false, token: token)
+    }
+
+    private func pressClock(at location: CGPoint, isLeftToRight: Bool, isRetry: Bool, token: UInt) {
+        MenuBarClockPress.perform(at: location, isLeftToRight: isLeftToRight) { [weak self] outcome in
+            guard let self, self.clockFlowToken == token else { return }
+            switch outcome {
+            case .panelShown:
+                self.watchNotificationCenterClose(token: token)
+            case .noPanel where !isRetry:
+                self.pressClock(at: location, isLeftToRight: isLeftToRight, isRetry: true, token: token)
+            case .noPanel, .noClock:
+                self.hide()
+            }
+        }
+    }
+
+    /// Closes the section when the panel the click opened closes. Without an
+    /// observer there is nothing to tie the expansion to, so the section
+    /// falls back to the user's delay instead of staying open.
+    private func watchNotificationCenterClose(token: UInt) {
+        guard let watch = NotificationCenterCloseWatch.start(onClose: { [weak self] in
+            guard let self, self.clockFlowToken == token else { return }
+            self.notificationCenterDidClose()
+        }) else {
+            expansionOrigin = .manual
+            scheduleRehide()
+            return
+        }
+        notificationCenterWatch = watch
+        watch.confirmClosed()
+    }
+
+    /// A click in the bar, other than on the clock, closed the panel: the
+    /// person is reaching for an item, so the section stays open on the
+    /// user's delay like a manual opening. Any other close hides it now.
+    private func notificationCenterDidClose() {
+        guard let click = lastClockExpansionClick,
+              Date().timeIntervalSince(click.time) <= Self.panelCloseClickWindow,
+              isInMenuBar(click.location),
+              !isOnClock(appKitLocation: click.location)
+        else {
+            hide()
+            return
+        }
+        endClockExpansion()
+        restartRehideTimer()
+    }
+
+    private func isOnClock(appKitLocation point: CGPoint) -> Bool {
+        guard let primaryHeight = NSScreen.screens.first?.frame.maxY else { return false }
+        // Clock frames are in global top-left coordinates.
+        let location = CGPoint(x: point.x, y: primaryHeight - point.y)
+        let isLeftToRight = NSApp.userInterfaceLayoutDirection != .rightToLeft
+        return MenuBarClock.clockFrame(containing: location, isLeftToRight: isLeftToRight) != nil
+    }
+
+    private func endClockExpansion() {
+        clockFlowToken &+= 1
+        notificationCenterWatch?.invalidate()
+        notificationCenterWatch = nil
+        expansionOrigin = .manual
+        lastClockExpansionClick = nil
     }
 
     /// Applies the restriction that keeps only the visible section on screen.
@@ -581,7 +745,7 @@ enum MenuBarHidingInventory {
 
     /// Accessibility frames use a top-left origin, AppKit's bottom-left. Only
     /// the horizontal position matters for sections, and x is the same in both.
-    private static func frame(of element: AXUIElement) -> CGRect? {
+    static func frame(of element: AXUIElement) -> CGRect? {
         var positionValue: CFTypeRef?
         var sizeValue: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &positionValue) == .success,

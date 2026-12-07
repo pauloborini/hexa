@@ -192,3 +192,9 @@ Decisão do operador em 2026-11-25, por delegação ao agente.
 A exportação de ajustes grava só preferências que fazem sentido em outro Mac. Não viajam a opção de iniciar com o Mac, as pastas escolhidas, o estado das telas desligadas, a capacidade DDC dos monitores e o ajuste de encaixe no entalhe, que são dados de cada máquina. A importação substitui os ajustes atuais, guarda uma cópia restaurável e devolve ao macOS os atalhos que o Hexa assumiu. Se o arquivo não trouxer configurações da Dynamic Island, as desta máquina são mantidas.
 
 Decisão do operador em 2026-11-25, por delegação ao agente.
+
+### DEC-053 — Relógio expande os ícones ocultos enquanto a Central está aberta
+
+No macOS 27, com "Ícones da menu bar" ligado e a seção oculta recolhida, um clique no relógio da menu bar abre a Central de Notificações e revela os ícones ocultos, que ficam visíveis enquanto a Central estiver aberta e recolhem quando ela fecha. Se a Central fechar por um clique na menu bar fora do relógio, como num ícone que acabou de aparecer, os ícones continuam visíveis e passam a seguir o prazo de DEC-041. O recolhimento pelo fechamento da Central vale só para a revelação causada pelo clique no relógio: a revelação pelo chevron ou pelo atalho segue o prazo de DEC-041, e fechar a Central não a recolhe. Recolher pelo chevron antes de a Central fechar encerra a revelação, e o fechamento posterior não muda nada. Se a Central não abrir, a seção volta a recolher. O motivo é a restrição de visibilidade do macOS 27: ela bloqueia a Central e não há como abri-la sem liberar os ícones por um momento, então a revelação passa a ser deliberada em vez de um piscar.
+
+Decisão do operador em 2026-12-06.
