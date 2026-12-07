@@ -3,6 +3,113 @@
 
 # Changelog
 
+## [0.6.0] - 2026-12-07
+
+<!-- locale: en-US -->
+### Menu bar icons
+- On macOS 27, clicking the clock while hidden icons are collapsed opens Notification Center and shows the hidden icons. They hide again when Notification Center closes.
+
+### Fixes
+- Apps running in the iOS Simulator now show their sound in the Mixer instead of missing from it.
+
+<!-- locale: pt-BR -->
+### Ícones da menu bar
+- No macOS 27, um clique no relógio com os ícones ocultos recolhidos abre a Central de Notificações e mostra os ícones ocultos. Eles voltam a ficar ocultos quando a Central fecha.
+
+### Correções
+- Apps rodando no iOS Simulator agora aparecem com o som no Mixer, em vez de ficarem sem linha.
+
+<!-- locale: tr -->
+### Menü çubuğu simgeleri
+- macOS 27'de gizli simgeler daraltılmışken saate tıklamak Bildirim Merkezi'ni açar ve gizli simgeleri gösterir. Bildirim Merkezi kapandığında yeniden gizlenirler.
+
+### Düzeltmeler
+- iOS Simulator'da çalışan uygulamaların sesi artık Mixer'da görünür; önceden listede yer almıyorlardı.
+
+<!-- locale: ru -->
+### Значки строки меню
+- В macOS 27 щелчок по часам, когда скрытые значки свёрнуты, открывает Центр уведомлений и показывает скрытые значки. Когда Центр уведомлений закрывается, значки снова скрываются.
+
+### Исправления
+- Приложения, запущенные в iOS Simulator, теперь отображаются со звуком в Микшере, а не пропадают из него.
+
+<!-- locale: es -->
+### Iconos de la barra de menús
+- En macOS 27, hacer clic en el reloj con los iconos ocultos plegados abre el Centro de notificaciones y muestra los iconos ocultos. Vuelven a ocultarse cuando el Centro de notificaciones se cierra.
+
+### Correcciones
+- Las apps que se ejecutan en el iOS Simulator ahora muestran su sonido en el Mezclador, en lugar de faltar en la lista.
+
+<!-- locale: sk -->
+### Ikony v lište menu
+- V macOS 27 kliknutie na hodiny, keď sú skryté ikony zbalené, otvorí Centrum oznámení a zobrazí skryté ikony. Keď sa Centrum oznámení zavrie, opäť sa skryjú.
+
+### Opravy
+- Aplikácie spustené v iOS Simulator teraz zobrazujú svoj zvuk v Mixéri, namiesto aby v ňom chýbali.
+
+<!-- locale: de -->
+### Symbole der Menüleiste
+- Unter macOS 27 öffnet ein Klick auf die Uhr bei eingeklappten versteckten Symbolen das Benachrichtigungszentrum und zeigt die versteckten Symbole an. Sie werden wieder ausgeblendet, sobald das Benachrichtigungszentrum schließt.
+
+### Fehlerbehebungen
+- Apps, die im iOS Simulator laufen, zeigen ihren Ton jetzt im Mixer an, statt dort zu fehlen.
+
+<!-- locale: fr -->
+### Icônes de la barre des menus
+- Sous macOS 27, un clic sur l’horloge alors que les icônes masquées sont repliées ouvre le Centre de notifications et affiche les icônes masquées. Elles se masquent de nouveau à la fermeture du Centre de notifications.
+
+### Corrections
+- Les apps lancées dans le simulateur iOS affichent désormais leur son dans le Mixeur au lieu de n’y apparaître nulle part.
+
+<!-- locale: it -->
+### Icone della barra dei menu
+- Su macOS 27, un clic sull’orologio con le icone nascoste compresse apre il Centro notifiche e mostra le icone nascoste. Tornano nascoste quando il Centro notifiche si chiude.
+
+### Correzioni
+- Le app in esecuzione nell’iOS Simulator ora mostrano il loro audio nel Mixer, invece di mancare dall’elenco.
+
+<!-- locale: ja -->
+### メニューバーのアイコン
+- macOS 27 で、非表示のアイコンが折りたたまれている状態で時計をクリックすると、通知センターが開き、非表示のアイコンが表示されます。通知センターを閉じると再び隠れます。
+
+### 修正
+- iOS Simulator で実行中の App の音がミキサーに表示されるようになりました。以前は一覧に現れませんでした。
+
+<!-- locale: ko -->
+### 메뉴 막대 아이콘
+- macOS 27에서 숨겨진 아이콘이 접힌 상태일 때 시계를 클릭하면 알림 센터가 열리고 숨겨진 아이콘이 표시됩니다. 알림 센터를 닫으면 다시 숨겨집니다.
+
+### 수정 사항
+- iOS 시뮬레이터에서 실행 중인 앱의 소리가 믹서에 표시됩니다. 이전에는 목록에 나타나지 않았습니다.
+
+<!-- locale: uk -->
+### Значки в рядку меню
+- У macOS 27 клік на годинник, коли приховані значки згорнуті, відкриває Центр сповіщень і показує приховані значки. Коли Центр сповіщень закривається, вони знову приховуються.
+
+### Виправлення
+- Застосунки, що працюють в iOS Simulator, тепер показують свій звук у Мікшері, а не випадають із нього.
+
+<!-- locale: zh-Hans -->
+### 菜单栏图标
+- 在 macOS 27 上，当隐藏的图标处于收起状态时点击时钟，会打开通知中心并显示隐藏的图标。通知中心关闭后，图标会再次隐藏。
+
+### 修复
+- 在 iOS Simulator 中运行的应用现在会在混音器中显示其声音，而不再缺失。
+
+<!-- locale: zh-TW -->
+### 選單列圖示
+- 在 macOS 27 上，當隱藏的圖示處於收合狀態時點擊時鐘，會開啟通知中心並顯示隱藏的圖示。通知中心關閉後，圖示會再次隱藏。
+
+### 修正
+- 在 iOS Simulator 中執行的 App 現在會在混音器中顯示其聲音，不再缺漏。
+
+<!-- locale: zh-HK -->
+### 選單列圖示
+- 喺 macOS 27 上，當隱藏嘅圖示處於收合狀態時撳時鐘，會開啟通知中心並顯示隱藏嘅圖示。通知中心關閉後，圖示會再次隱藏。
+
+### 修正
+- 喺 iOS Simulator 執行嘅 App 而家會喺混音器顯示其聲音，唔再缺漏。
+
 ## [0.5.1] - 2026-12-02
 
 <!-- locale: en-US -->
