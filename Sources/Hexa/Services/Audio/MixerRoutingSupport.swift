@@ -595,6 +595,15 @@ enum MixerRoutingSupport {
         return nil
     }
 
+    /// Apps in the iOS Simulator run as host processes whose responsible
+    /// process is this CoreSimulator service and whose parent chain ends at
+    /// `launchd_sim`, so no regular app owns them and their sound had no row.
+    static let simulatorTrampolineBundleIdentifier = "com.apple.CoreSimulator.SimulatorTrampoline"
+
+    /// The apps that show the simulated devices, newest first: Device Hub
+    /// replaced Simulator.app in recent Xcode releases.
+    static let simulatorHostBundleIdentifiers = ["com.apple.dt.Devices", "com.apple.iphonesimulator"]
+
     static func needsPersistentFinderRow(showFinder: Bool, hasFinderRow: Bool) -> Bool {
         showFinder && !hasFinderRow
     }
