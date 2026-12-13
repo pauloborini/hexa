@@ -1,6 +1,5 @@
 ---
 vault_version: 1
-updated: 2026-11-25
 scope: decisões de produto do hexa (escopo, comportamento, design do notch, licença, identidade e design system)
 ---
 
@@ -27,6 +26,7 @@ Explicam o app para quem lê o repositório. Em conflito com uma DEC, vale a DEC
 - [guides/building](docs/guides/building.md) — requisitos, alvos do SwiftPM, compilação, gate de segredos e contribuição
 - [guides/modules](docs/guides/modules.md) — o que cada módulo faz e como desinstalar o Hexa
 - [guides/permissions](docs/guides/permissions.md) — permissões do macOS, quem usa, quando são pedidas e efeito da recusa
+- [guides/documentation](docs/guides/documentation.md): procedimento de frescor da documentação (script `scripts/docs-freshness.sh`, gatilhos de revisão e critério anti-drift)
 
 ## Valid features
 
