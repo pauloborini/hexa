@@ -48,8 +48,11 @@ Desinstalação profunda de aplicativos do macOS, garantindo que nenhum resíduo
   - `~/Library/Saved Application State/`
   - `~/Library/Logs/`, `~/Library/WebKit/`, agentes de inicialização em `LaunchAgents/` e daemons em `/Library/LaunchDaemons/`
 - **Seleção Padrão (DEC-009):** Nada vem pré-selecionado na lista de sobras.
+- **Desinstalação em Lote (DEC-052):** Vários apps podem ser selecionados de uma vez, pelo seletor de arquivos ou arrastando `.app` para a janela. A varredura agrega as sobras de todos os apps sem pré-selecionar nada, e cada item mantém a associação ao app de origem. Apps instalados pelo Homebrew no mesmo lote saem numa única operação `brew uninstall --cask`, com confirmação própria.
+- **Motivo da Associação:** Cada sobra explica por que foi ligada ao app (grupo assinado, metadados do container, Bundle ID ou correspondência por nome).
 - **Atalho "Selecionar Tudo":** Permite marcar de uma só vez todos os arquivos residuais detectados para remoção rápida.
 - **Exclusão Segura:** Move os itens para a Lixeira do macOS. O que a Lixeira não consegue mover (itens de outro dono ou em `/Library`) vai em um único lote ao Finder, que pede a senha de administrador. Apps instalados pelo Homebrew são removidos pelo `brew`; quando ele pede senha, a desinstalação é concluída no Terminal.
+- **Falhas e Histórico:** A remoção lista os itens que falharam com o motivo. "Remoções recentes" mostra as últimas desinstalações na janela principal e no painel da menu bar.
 
 ---
 
@@ -63,7 +66,13 @@ Combina ferramentas de higienização de disco e utilitários de manutenção do
 - **Conversas Antigas do Claude Code (DEC-020):** Varredura segura da pasta `~/.claude/projects`, identificando pares `<uuid>.jsonl` e suas respectivas subpastas `<uuid>/`.
   - Critério de idade configurável: 7, 14, 30 (padrão), 60 ou 90 dias sem modificação, ou desativado.
   - Segurança ativa: itens desta categoria sempre nascem desmarcados e não são removidos por rotinas automáticas de limpeza, exigindo confirmação explícita do usuário. Sessões vinculadas ao aplicativo Desktop do Claude são preservadas.
-- **Agendador Opcional:** Por padrão o agendamento de limpeza é desligado. Se configurado expressamente pelo usuário (diário ou semanal), limpa só a parte segura, no máximo uma vez ao dia e apenas com uma superfície do Hexa visível (DEC-002).
+- **Agendador Opcional:** Por padrão o agendamento de limpeza é desligado. Se configurado expressamente pelo usuário (diário ou semanal), limpa só a parte segura, no máximo uma vez ao dia e apenas com uma superfície do Hexa visível (DEC-002). A limpeza agendada nunca remove modelos locais nem itens ignorados.
+- **Limpezas Recentes:** Histórico das limpezas manuais, agendadas e de arquivos grandes, com resumo do que foi movido, liberado permanentemente e do que falhou.
+- **Lista de Ignorados:** Um item pode ser marcado com "Ignorar nas próximas varreduras" e passa a ser pulado até ser restaurado na lista de ignorados dos Ajustes, que também pode ser esvaziada por inteiro.
+- **Arquivos Grandes:** Além de tamanho e idade, oferece filtros por pasta e tipo (vídeo, áudio, imagem, arquivo compactado, documento, pacote, outro) e ordenação (maior tamanho, mais antigos, mais recentes), aplicados em memória sem um novo scan. A seleção é conferida de novo antes de remover.
+- **Onde está o Espaço:** Mapa somente leitura dos maiores consumidores de disco, medido só quando o usuário pede. Abrir uma pasta desce um nível na hierarquia; o mapa nunca remove nada diretamente e oferece atalhos para o Cleaner, Arquivos Grandes e Modelos de IA locais.
+- **Modelos de IA Locais:** Modelos do LM Studio, Hugging Face e Ollama são encontrados somente quando o usuário pede. Nada vem marcado; um aviso aparece quando o app que usa o modelo está em execução; blobs compartilhados entre modelos ficam de fora; pastas protegidas (`.codex`, `.gemini`, Cursor, `.zcode`, VMs do Claude e simuladores do Xcode) são somente leitura. A remoção vai para a Lixeira após confirmação.
+- **Motivos de Falha:** Itens que não puderam ser removidos mostram o motivo, com nota sobre Acesso Total ao Disco quando ele se aplica.
 
 ### Tarefas de Manutenção
 - **Liberar DNS (DEC-035):** Limpa a base local do Directory Services (`dscacheutil -flushcache`) e reinicia o daemon `mDNSResponder`. Solicita a senha de administrador através da autenticação nativa do macOS apenas durante a execução.
@@ -72,6 +81,7 @@ Combina ferramentas de higienização de disco e utilitários de manutenção do
 - **Reconstruir Launch Services:** Repara associações defeituosas de arquivos, ícones genéricos e entradas duplicadas do menu "Abrir Com...".
 - **Reindexar Spotlight:** Reconstrói a base de dados do serviço de busca do sistema para corrigir pesquisas lentas ou incompletas, com senha de administrador.
 - **Limpeza do Homebrew:** Remove versões antigas de fórmulas e caches de download da pasta de pacotes do Homebrew.
+- **Resultado Medido:** Cada tarefa mostra a última execução e o resultado medido (por exemplo, snapshots removidos ou espaço liberado do cache do Homebrew). Selos marcam as tarefas que pedem senha de administrador ou demoram mais.
 
 ---
 
@@ -185,6 +195,7 @@ Ferramenta completa para capturas gráficas e extração óptica de caracteres:
 ### OCR de Tela
 - Reconhecimento óptico de caracteres baseado na tecnologia nativa Apple Vision, com suporte a recortes longos e múltiplas colunas.
 - Permite desenhar um retângulo sobre qualquer texto exibido no monitor (inclusive em fotos, diagramas, vídeos ou textos não copiáveis) e envia o conteúdo lido diretamente para a área de transferência, com leitura opcional de múltiplos QR codes na mesma captura.
+- **Preparação do Modelo:** Com o OCR instalado, o app prepara o modelo de reconhecimento ao abrir e a cada ativação do módulo, para que a primeira captura copie o texto sem espera (exceção delimitada do DEC-002). Enquanto uma leitura demora, a interface mostra "Reconhecendo texto…".
 
 ---
 
@@ -207,7 +218,7 @@ Separa os itens de outros apps na menu bar em seções visível e oculta (DEC-04
 - **Revelar e Recolher:** O módulo inicia recolhido. Um clique no chevron mostra os itens ocultos; outro clique recolhe na hora. O chevron mostra `<` recolhido e `>` aberto.
 - **Prazo de Recolhimento:** Instantâneo, 5 segundos (padrão) ou 10 segundos. Instantâneo recolhe ao clicar fora da menu bar ou pressionar Escape; com prazo, cada clique na menu bar reinicia a contagem, e Escape também recolhe.
 - **Segurança:** Itens cuja identidade ou posição não puder ser lida ficam visíveis. Desligar o módulo libera todos os itens.
-- **macOS 27 ou mais novo:** Usa uma restrição de visibilidade do próprio sistema, que exige Acessibilidade e só funciona em build assinado com Developer ID; em outro build o módulo avisa que não pode ocultar com segurança. Os itens do próprio macOS (Central de Controle, Tocando Agora, relógio etc.) ficam sempre visíveis.
+- **macOS 27 ou mais novo:** Usa uma restrição de visibilidade do próprio sistema, que exige Acessibilidade e só funciona em build assinado com Developer ID; em outro build o módulo avisa que não pode ocultar com segurança. Os itens do próprio macOS (Central de Controle, Tocando Agora, relógio etc.) ficam sempre visíveis. Com a seção oculta recolhida, um clique no relógio abre a Central de Notificações e revela os ícones ocultos enquanto ela estiver aberta; ao fechar, eles voltam a ficar ocultos, salvo se o fechamento vier de um clique fora do relógio, caso em que passam a seguir o prazo normal de DEC-041 (DEC-053).
 - **Até o macOS 26:** Usa um separador que, recolhido, empurra para fora da tela os itens à esquerda dele.
 
 ---
