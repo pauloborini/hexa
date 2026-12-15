@@ -292,6 +292,19 @@ enum CleanerSupport {
             return false
         }
 
+        /// Whether the candidate is one of the identifiers themselves or
+        /// lives under one ("com.vendor.plugin.cache" under
+        /// "com.vendor.plugin"). Unlike isOwned, a parent prefix of an
+        /// identifier ("com.vendor") never counts.
+        func isIdentifierOrDescendant(_ candidate: String) -> Bool {
+            let lowered = candidate.lowercased()
+            if ids.contains(lowered) { return true }
+            for index in lowered.indices where lowered[index] == "." {
+                if ids.contains(String(lowered[..<index])) { return true }
+            }
+            return false
+        }
+
         func sharesVendorNamespace(_ candidate: String) -> Bool {
             guard let namespace = CleanerSupport.vendorNamespace(of: candidate.lowercased()) else { return false }
             return namespaces.contains(namespace)

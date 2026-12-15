@@ -126,10 +126,11 @@ final class AppUpdatesService: ObservableObject {
                 : PackageResult(items: [], coveredPaths: [], available: true,
                                 onlineCoverageAvailable: true)
             let coveredPaths = packageResult.coveredPaths
-            let storeCandidates = includeAppStore
+            let storeLookup = includeAppStore
                 ? AppUpdatesSupport.appStoreCandidates(
                     apps: apps, coveredPaths: Set(packageResult.items.compactMap(\.bundlePath)))
-                : []
+                : (candidates: [], ambiguous: [])
+            let storeCandidates = storeLookup.candidates
             let onlineCandidates = includeOnlineCatalog
                 && packageResult.onlineCoverageAvailable
                 ? AppUpdatesSupport.onlineCatalogCandidates(apps: apps, coveredPaths: coveredPaths)
@@ -183,8 +184,11 @@ final class AppUpdatesService: ObservableObject {
                                      onlineCatalogAvailable: onlineResult.available && resolvedFeed.available,
                                      appStoreAvailable: storeResult.available,
                                      uncheckedAppNames: AppUpdatesSupport.uncheckedAppNames(
-                                        storeResult.uncheckedApps + resolvedFeed.uncheckedApps + onlineResult.uncheckedApps,
-                                        checkedPaths: resolvedFeed.checkedPaths))
+                                        packageResult.uncheckedApps
+                                            + storeResult.uncheckedApps + storeLookup.ambiguous
+                                            + resolvedFeed.uncheckedApps + onlineResult.uncheckedApps,
+                                        checkedPaths: resolvedFeed.checkedPaths
+                                            .union(onlineResult.checkedPaths)))
                 }
             }
         }
@@ -242,6 +246,9 @@ final class AppUpdatesService: ObservableObject {
         let coveredPaths: Set<String>
         let available: Bool
         let onlineCoverageAvailable: Bool
+        /// Covered bundles whose outdated package could not be answered
+        /// honestly: no other source asks about them, so they are named.
+        var uncheckedApps: [AppUpdatesSupport.InstalledApp] = []
     }
 
     private func packageManagerFindings(apps: [AppUpdatesSupport.InstalledApp],
@@ -282,16 +289,16 @@ final class AppUpdatesService: ObservableObject {
         let updates = (try? HomebrewParser.parseOutdatedCommandOutput(outdatedOutput.output)) ?? [:]
         let formulaOutdated = (try? HomebrewParser.parseOutdatedCommandOutput(outdatedFormulasOutput.output)) ?? [:]
         let mergedUpdates = updates.merging(formulaOutdated) { first, _ in first }
-        let items = AppUpdatesSupport.packageUpdates(
+        let casks = AppUpdatesSupport.packageUpdates(
             outdated: Array(mergedUpdates.values),
             installed: records,
             ignoredTokens: Self.ownPackageTokens,
             apps: apps.filter { !$0.version.isEmpty })
-        + AppUpdatesSupport.formulaUpdates(
+        let items = casks.items + AppUpdatesSupport.formulaUpdates(
             outdated: Array(mergedUpdates.values),
             ignoredTokens: Self.ownPackageTokens)
         return PackageResult(items: items, coveredPaths: coveredPaths, available: true,
-                             onlineCoverageAvailable: true)
+                             onlineCoverageAvailable: true, uncheckedApps: casks.uncheckedApps)
     }
 
     // MARK: - App Store source
@@ -479,8 +486,13 @@ final class AppUpdatesService: ObservableObject {
             apps: candidates, catalog: catalog,
             operatingSystemVersion: operatingSystemVersion,
             ignoredTokens: Self.ownPackageTokens)
+        // Matches the catalog cannot answer honestly are neither updatable
+        // nor covered: they join the same unchecked names the panel
+        // already lists apart from updatable and up-to-date rows.
+        let unchecked = candidates.filter { findings.uncheckedPaths.contains($0.path) }
         return SourceResult(items: findings.items, available: true,
-                            checkedPaths: findings.checkedPaths)
+                            checkedPaths: findings.checkedPaths,
+                            uncheckedApps: unchecked)
     }
 
     // MARK: - Update rules

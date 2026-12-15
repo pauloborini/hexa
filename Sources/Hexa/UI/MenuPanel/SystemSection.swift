@@ -597,7 +597,8 @@ struct SystemSection: View {
             Text(l10n.s.memoryPressure)
                 .font(.hexa(.label))
                 .foregroundStyle(HexaTheme.fgSecondary)
-            PressureIndicator(pressure: monitor.snapshot.memoryPressure)
+            PressureIndicator(pressure: monitor.snapshot.memoryPressure,
+                              headroomPercent: monitor.snapshot.memoryPressureHeadroomPercent)
             Spacer()
             let memoryValue = MonitorMemoryMetric.current.value(in: monitor.snapshot)
             if let used = memoryValue, let total = monitor.snapshot.memoryTotal {
@@ -654,9 +655,12 @@ struct UsageBar: View {
 }
 
 /// Etiqueta compacta de pressão de memória via HexaStateTag (spec §7).
+/// When the continuous headroom percent is available it rides along in the
+/// same tag ("Normal · 42%"); nil keeps the discrete-only label.
 struct PressureIndicator: View {
     @ObservedObject private var l10n = L10n.shared
     let pressure: MemoryPressure
+    var headroomPercent: Int? = nil
 
     var body: some View {
         HexaStateTag(label, kind: kind)
@@ -672,11 +676,14 @@ struct PressureIndicator: View {
     }
 
     private var label: String {
+        let base: String
         switch pressure {
-        case .normal: return l10n.s.pressureNormal
-        case .warning: return l10n.s.pressureWarning
-        case .critical: return l10n.s.pressureCritical
-        case .unknown: return "-"
+        case .normal: base = l10n.s.pressureNormal
+        case .warning: base = l10n.s.pressureWarning
+        case .critical: base = l10n.s.pressureCritical
+        case .unknown: base = "-"
         }
+        guard pressure != .unknown, let headroomPercent else { return base }
+        return "\(base) · \(headroomPercent)%"
     }
 }

@@ -51,6 +51,11 @@ struct SystemSnapshot {
     var memoryCached: UInt64?
     var memorySwapUsed: UInt64?
     var memoryPressure: MemoryPressure = .unknown
+    /// Continuous pressure headroom from `kern.memorystatus_level`, the
+    /// kernel's free memory percentage (100 means no pressure, 0 critical).
+    /// Nil when the sysctl is unavailable, so the UI falls back to the
+    /// discrete `memoryPressure` level alone.
+    var memoryPressureHeadroomPercent: Int?
     var fanSpeeds: [Double] = []
 
     // Network
@@ -574,6 +579,7 @@ final class SystemMonitor: ObservableObject {
         var cached: UInt64
         var swapUsed: UInt64?
         var pressure: MemoryPressure
+        var pressureHeadroomPercent: Int?
         var updatedAt: TimeInterval
         var missedSamples: Int
     }
@@ -836,6 +842,7 @@ final class SystemMonitor: ObservableObject {
                     next.memoryCached = memory.cached
                     next.memorySwapUsed = memory.swapUsed
                     next.memoryPressure = memory.pressure
+                    next.memoryPressureHeadroomPercent = memory.pressureHeadroomPercent
                     if isFresh, memory.total > 0 {
                         self.memoryHistory.push(Double(memory.used) / Double(memory.total))
                         self.memoryAppHistory.push(Double(memory.appUsed) / Double(memory.total))
@@ -1044,6 +1051,8 @@ final class SystemMonitor: ObservableObject {
         guard isCurrent() else { return nil }
         let pressure = Self.readMemoryPressure()
         guard isCurrent() else { return nil }
+        let headroomPercent = Self.readMemoryPressureHeadroomPercent()
+        guard isCurrent() else { return nil }
         let memory = SystemInfo.memoryUsage()
         guard isCurrent() else { return nil }
         if let memory, memory.total > 0 {
@@ -1062,6 +1071,7 @@ final class SystemMonitor: ObservableObject {
                                               cached: memory.cached,
                                               swapUsed: swapUsed,
                                               pressure: stablePressure,
+                                              pressureHeadroomPercent: headroomPercent ?? memoryCache?.pressureHeadroomPercent,
                                               updatedAt: now,
                                               missedSamples: 0)
             memoryCache = reading
@@ -1075,6 +1085,9 @@ final class SystemMonitor: ObservableObject {
             return nil
         }
 
+        if let headroomPercent {
+            held.pressureHeadroomPercent = headroomPercent
+        }
         switch pressure {
         case .normal, .warning, .critical:
             held.pressure = pressure
@@ -1288,5 +1301,21 @@ final class SystemMonitor: ObservableObject {
             return .unknown
         }
         return MemoryPressure(kernelLevel: level)
+    }
+
+    /// Continuous counterpart of the discrete level above: the kernel reports
+    /// `kern.memorystatus_level` as the system-wide free memory percentage
+    /// in 0...100 (the figure `memory_pressure` prints), which is already the
+    /// headroom (100 = no pressure, 0 = critical). Nil when the sysctl is
+    /// unavailable or out of range, keeping the discrete level as the only
+    /// signal.
+    private static func readMemoryPressureHeadroomPercent() -> Int? {
+        var level: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        guard sysctlbyname("kern.memorystatus_level", &level, &size, nil, 0) == 0,
+              (0...100).contains(level) else {
+            return nil
+        }
+        return Int(level)
     }
 }

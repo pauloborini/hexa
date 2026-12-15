@@ -103,7 +103,16 @@ final class PowerSampler {
 
             let voltageMv = (props["Voltage"] as? Int) ?? 0
             let amperageMa = (props["Amperage"] as? Int) ?? (props["InstantAmperage"] as? Int) ?? 0
-            if voltageMv > 0, amperageMa != 0 {
+            if let batteryPowerMw = batteryInt("BatteryPower", in: props), batteryPowerMw > 0 {
+                // On Apple silicon the battery power is reported directly
+                // (mW) as a magnitude; the flow direction comes from the
+                // amperage sign, or, with no current reported, from being
+                // off the adapter. A missing, zero or negative value falls
+                // through.
+                let discharging = amperageMa < 0 || (amperageMa == 0 && !reading.externalConnected)
+                let watts = Double(batteryPowerMw) / 1000.0
+                reading.batteryWatts = discharging ? -watts : watts
+            } else if voltageMv > 0, amperageMa != 0 {
                 // Power = V x I, signed by the amperage (negative while discharging).
                 reading.batteryWatts = (Double(voltageMv) / 1000.0) * (Double(amperageMa) / 1000.0)
             }
