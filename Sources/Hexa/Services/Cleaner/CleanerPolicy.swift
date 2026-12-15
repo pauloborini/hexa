@@ -32,12 +32,20 @@ enum CleanerPolicy {
     /// so it starts unchecked and requires explicit review.
     static let precheckBrowserSiteData = false
 
+    /// Xcode's bundle identifier, asked of the running applications when a
+    /// scan decides whether DerivedData may start pre-checked.
+    static let xcodeBundleID = "com.apple.dt.Xcode"
+
+    /// DerivedData, named once: the running-Xcode precheck compares against
+    /// this path, never against a display name.
+    static let derivedDataPath = "/Library/Developer/Xcode/DerivedData"
+
     /// Relative to the home folder. Only ever offered when they exist. The
     /// DeviceSupport folders are debug symbol caches Xcode rebuilds on the
     /// next device connection; they quietly grow to tens of gigabytes and
     /// are a classic slice of the storage macOS files under "Other".
     static let developerJunkPaths: [String] = [
-        "/Library/Developer/Xcode/DerivedData",
+        derivedDataPath,
         "/Library/Developer/Xcode/DocumentationCache",
         "/Library/Developer/CoreSimulator/Caches",
         "/Library/Developer/Xcode/iOS DeviceSupport",
@@ -201,6 +209,16 @@ enum CleanerPolicy {
         "electron", "cypress", "typescript", "puppeteer",
     ]
 
+    /// Whether a developer find may start pre-checked. DerivedData is the
+    /// working folder of a running Xcode, so while Xcode runs it waits
+    /// unchecked like any uncertain find; every other developer find keeps
+    /// the standing rule. The DeviceSupport paths are never special-cased
+    /// here: their pre-check stays exactly as it was.
+    static func precheckDeveloperEntry(path: String, xcodeIsRunning: Bool) -> Bool {
+        guard path != derivedDataPath else { return precheckDeveloper && !xcodeIsRunning }
+        return precheckDeveloper
+    }
+
     /// Apple's own caches are safe to remove but the system rebuilds them
     /// eagerly (slower first launches, re indexing), so they are listed for
     /// the willing and pre checked for nobody. Third party caches start
@@ -214,5 +232,18 @@ enum CleanerPolicy {
             return !lowered.hasPrefix("com.apple.")
         }
         return safePlainNameCaches.contains(lowered)
+    }
+
+    /// Whether a cache or log entry belongs to a living owner in the
+    /// ownership index. Only bundle shaped names can be attributed to an
+    /// owner; anything else keeps the standing behavior untouched. Only the
+    /// owner's own identifier and what lives under it count here: a shared
+    /// vendor namespace or a parent prefix ("zoom.us" above a
+    /// "zoom.us.ZoomAudioDevice" driver) would let one plug-in hide the
+    /// rebuildable caches and logs of other apps from the same vendor.
+    static func entryBelongsToLivingOwner(_ name: String,
+                                          ownership: CleanerSupport.OwnershipIndex?) -> Bool {
+        guard let ownership, CleanerSupport.looksLikeBundleID(name) else { return false }
+        return ownership.isIdentifierOrDescendant(name)
     }
 }
