@@ -147,10 +147,29 @@ enum AppUpdatesSupport {
 
     /// Versions that carry no version at all. A package pinned to "latest"
     /// has no number to compare, so it can never be reported honestly as an
-    /// update and is left out instead of nagging forever.
+    /// update and is left out instead of nagging forever. A core without
+    /// any digit ("-", "unknown" and other unreported shapes) carries no
+    /// orderable version either: comparing it can only follow the text
+    /// tie-break, which invents a newer or an older verdict.
     static func isUncomparable(_ version: String) -> Bool {
         let value = versionCore(version).lowercased()
         return value.isEmpty || value == "latest"
+            || !value.contains(where: { $0.isASCII && $0.isNumber })
+    }
+
+    /// Whether a catalog or installed version can be compared honestly at
+    /// all. Beyond carrying no version (see isUncomparable), every
+    /// dot-separated component of the core must carry a digit: an empty
+    /// or digit-less component ("1..2", "1.-.2", "1.unknown.2") is a
+    /// placeholder standing where a number belongs, and ordering by the
+    /// parts around it would shift the comparison. Versions whose
+    /// components all carry digits ("1.2.3-beta2", "2024-01-15") still
+    /// compare by the usual numeric rules.
+    static func isComparableCatalogVersion(_ version: String) -> Bool {
+        let core = versionCore(version)
+        guard !isUncomparable(core) else { return false }
+        return core.split(separator: ".", omittingEmptySubsequences: false)
+            .allSatisfy { $0.contains(where: { $0.isASCII && $0.isNumber }) }
     }
 
     /// Numeric-aware comparison: each dot-separated part is compared as a
@@ -174,9 +193,44 @@ enum AppUpdatesSupport {
     }
 
     private static func parts(of version: String) -> [String] {
-        version
-            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-            .map { String($0) }
+        let isSeparator: (Character) -> Bool = { !$0.isLetter && !$0.isNumber }
+        let raw = version.split(whereSeparator: isSeparator)
+        // A Go pseudo-version, "<release>-[<tag>.]0.<yyyymmddhhmmss>-<12 hex>",
+        // is a snapshot built before <release>: it sorts as a dev stage of
+        // that release, ordered by its timestamp.
+        if raw.count >= 4, let hyphen = version.firstIndex(of: "-"), hyphen != version.startIndex,
+           let hash = raw.last, hash.count == 12, looksLikeCommitHash(hash), version.hasSuffix("-" + hash),
+           raw[raw.count - 2].count == 14, raw[raw.count - 2].allSatisfy(\.isASCII), raw[raw.count - 2].allSatisfy(\.isNumber),
+           raw[raw.count - 3] == "0" {
+            return version[..<hyphen].split(whereSeparator: isSeparator).map(String.init)
+                + ["dev", String(raw[raw.count - 2])]
+        }
+        // Build metadata after "+" that carries a commit hash names a build
+        // of the release in front of it: "3.14.31833+next.a165b2eb0a" is
+        // 3.14.31833. Without a hash it stays, since "+105" is a build
+        // counter some apps and casks bump on every release.
+        var precedence = Substring(version)
+        if let plus = version.firstIndex(of: "+"), plus != version.startIndex,
+           version[version.index(after: plus)...].split(whereSeparator: isSeparator).contains(where: looksLikeCommitHash) {
+            precedence = version[..<plus]
+        }
+        var result: [String] = []
+        for (index, part) in precedence.split(whereSeparator: isSeparator).enumerated() {
+            // A commit hash names a build of the release in front of it,
+            // never a newer release, and whatever follows it identifies that
+            // same build: "1.52.3-5a9d8d20" is 1.52.3.
+            if index > 0, looksLikeCommitHash(part) { break }
+            // "3b2" is the second beta of release 3: its tag becomes a part
+            // of its own, so it sorts exactly like "3-b2".
+            let number = part.prefix(while: \.isNumber)
+            let tag = part.dropFirst(number.count)
+            if !number.isEmpty, !tag.isEmpty, preReleaseRank(of: String(tag)) != nil {
+                result += [String(number), String(tag)]
+            } else {
+                result.append(String(part))
+            }
+        }
+        return result
     }
 
     private static func comparePart(_ lhs: String, _ rhs: String) -> ComparisonResult {
@@ -188,8 +242,17 @@ enum AppUpdatesSupport {
         // A missing part counts as zero, so "1.2" equals "1.2.0" but loses
         // to "1.2.1"; a missing part against a word loses (1.2 < 1.2beta is
         // never claimed, the word side simply wins the tie-break).
-        if lhs.isEmpty { return rightDigits && stripLeadingZeros(rhs).isEmpty ? .orderedSame : .orderedAscending }
-        if rhs.isEmpty { return leftDigits && stripLeadingZeros(lhs).isEmpty ? .orderedSame : .orderedDescending }
+        // A pre-release tag in its own part is the exception: it comes
+        // before the release it is attached to, so "1.2.3-beta.2" loses to
+        // "1.2.3".
+        if lhs.isEmpty {
+            if preReleaseRank(of: rhs) != nil { return .orderedDescending }
+            return rightDigits && stripLeadingZeros(rhs).isEmpty ? .orderedSame : .orderedAscending
+        }
+        if rhs.isEmpty {
+            if preReleaseRank(of: lhs) != nil { return .orderedAscending }
+            return leftDigits && stripLeadingZeros(lhs).isEmpty ? .orderedSame : .orderedDescending
+        }
         if lhs == rhs { return .orderedSame }
         // "9a" against "10" must never fall to plain text, where "9…" would
         // outrank "10": the number in front decides first. With the numbers
@@ -227,13 +290,61 @@ enum AppUpdatesSupport {
                 let result = compareDigits(segL, segR)
                 if result != .orderedSame { return result }
             } else if segL != segR {
-                return segL < segR ? .orderedAscending : .orderedDescending
+                // Pre-release tags follow the release order, not the
+                // alphabet: dev before alpha, alpha before beta, beta before
+                // preview, preview before rc. Two spellings of one stage
+                // ("a" and "alpha") are the same stage. Every stage comes
+                // before any other word, so the order stays transitive
+                // ("1.0-alpha" < "1.0-build" < "1.0-dev" would be a cycle).
+                switch (preReleaseRanks[segL], preReleaseRanks[segR]) {
+                case let (left?, right?):
+                    if left == right { continue }
+                    return left < right ? .orderedAscending : .orderedDescending
+                case (.some, nil):
+                    return .orderedAscending
+                case (nil, .some):
+                    return .orderedDescending
+                case (nil, nil):
+                    return segL < segR ? .orderedAscending : .orderedDescending
+                }
             }
         }
         if leftRuns.count != rightRuns.count {
             return leftRuns.count < rightRuns.count ? .orderedAscending : .orderedDescending
         }
         return .orderedSame
+    }
+
+    /// A short or full commit hash: at least seven hexadecimal characters
+    /// mixing letters and digits. All-digit parts stay build numbers.
+    private static func looksLikeCommitHash(_ part: Substring) -> Bool {
+        part.count >= 7
+            && part.allSatisfy(\.isHexDigit)
+            && part.contains(where: \.isLetter)
+            && part.contains(where: \.isNumber)
+    }
+
+    /// Pre-release stages, lowercased, in the order a release goes through
+    /// them. Stages sharing a rank are spellings of the same stage.
+    private static let preReleaseRanks: [String: Int] = [
+        "dev": 0, "nightly": 0, "canary": 0, "snapshot": 0,
+        "a": 1, "alpha": 1,
+        "b": 2, "beta": 2, "ea": 2,
+        "pre": 3, "preview": 3,
+        "rc": 4,
+    ]
+
+    /// The stage of a version part made of a pre-release tag, optionally
+    /// followed by its number ("beta", "rc2", "Alpha10"); nil for anything
+    /// else. The one-letter spellings count only with a number ("b4"): a
+    /// bare letter is a revision ("2026b" before "2026d", "8.30a" before
+    /// "8.30c"), not a stage.
+    private static func preReleaseRank(of part: String) -> Int? {
+        let tag = part.prefix(while: \.isLetter)
+        let number = part.dropFirst(tag.count)
+        guard !tag.isEmpty, number.allSatisfy(\.isNumber) else { return nil }
+        guard tag.count > 1 || !number.isEmpty else { return nil }
+        return preReleaseRanks[tag.lowercased()]
     }
 
     private static func alphanumericRuns(of value: String) -> [String] {
@@ -278,24 +389,71 @@ enum AppUpdatesSupport {
     /// Package receipts can outlive an app that was removed by hand, and
     /// plenty of apps update themselves without refreshing that receipt.
     /// A row therefore only survives when its app bundle is still on disk,
-    /// and the version from that bundle is the truth.
+    /// and the version from that bundle is the truth. An outdated package
+    /// whose bundle cannot be answered honestly (a disputed owner or a
+    /// version without a number) yields no row: its bundle comes back
+    /// unchecked, because the package source still covers that path and no
+    /// other source will ask about it.
     static func packageUpdates(outdated: [HomebrewPackageUpdate],
                                installed: [HomebrewCaskRecord],
                                ignoredTokens: Set<String> = [],
                                apps: [InstalledApp])
-        -> [Item] {
-        let recordsByToken = Dictionary(installed.map { ($0.token, $0) }, uniquingKeysWith: { first, _ in first })
-        return outdated.compactMap { update -> Item? in
+        -> (items: [Item], uncheckedApps: [InstalledApp]) {
+        // Receipts are indexed by token, but a token with two receipts is
+        // ambiguous: keeping either one would silently pick an owner, so
+        // the token is excluded from every update action instead.
+        let groupedRecords = Dictionary(grouping: installed) { $0.token }
+        let recordsByToken = groupedRecords.compactMapValues { $0.count == 1 ? $0.first : nil }
+        let ambiguousTokens = Set(groupedRecords.filter { $0.value.count > 1 }.map(\.key))
+        let ambiguousOutdatedNames = Set(
+            Dictionary(grouping: outdated.filter { $0.kind == .cask }) { $0.name }
+                .filter { $0.value.count > 1 }.map(\.key))
+        // Claims are indexed by the exact path or by the bundle name each
+        // receipt resolves through, so an identity claimed by two tokens
+        // is disputed even when only one of them is outdated.
+        var tokensClaimingPath: [String: Set<String>] = [:]
+        var tokensClaimingName: [String: Set<String>] = [:]
+        for record in installed {
+            if record.appPaths.isEmpty {
+                for name in candidateBundleNames(for: record) {
+                    tokensClaimingName[name, default: []].insert(record.token)
+                }
+            } else {
+                for path in record.appPaths {
+                    let key = URL(fileURLWithPath: path).standardizedFileURL.path
+                    tokensClaimingPath[key, default: []].insert(record.token)
+                }
+            }
+        }
+        var uncheckedApps: [InstalledApp] = []
+        let items = outdated.compactMap { update -> Item? in
             guard update.kind == .cask, !update.isPinned else { return nil }
             guard !ignoredTokens.contains(update.name) else { return nil }
             guard !isUncomparable(update.currentVersion) else { return nil }
-            guard let record = recordsByToken[update.name],
-                  let bundle = packageBundle(for: record, apps: apps),
-                  !bundle.isFromAppStore else {
+            guard !ambiguousTokens.contains(update.name),
+                  !ambiguousOutdatedNames.contains(update.name) else {
+                uncheckedApps += (groupedRecords[update.name] ?? [])
+                    .flatMap { packageBundleCandidates(for: $0, apps: apps) }
+                    .filter { !$0.isFromAppStore }
                 return nil
             }
+            guard let record = recordsByToken[update.name] else { return nil }
+            let bundles = packageBundleCandidates(for: record, apps: apps)
+            guard bundles.count == 1, let bundle = bundles.first, !bundle.isFromAppStore else {
+                // A receipt matching several bundles cannot say which one is
+                // outdated; store copies stay with the store source.
+                if bundles.count > 1 { uncheckedApps += bundles.filter { !$0.isFromAppStore } }
+                return nil
+            }
+            let claimedPath = URL(fileURLWithPath: bundle.path).standardizedFileURL.path
+            let claimedName = URL(fileURLWithPath: bundle.path).lastPathComponent
             let installedVersion = bundle.version
-            guard !installedVersion.isEmpty else { return nil }
+            guard tokensClaimingPath[claimedPath, default: []].subtracting([update.name]).isEmpty,
+                  tokensClaimingName[claimedName, default: []].subtracting([update.name]).isEmpty,
+                  !isUncomparable(installedVersion) else {
+                uncheckedApps.append(bundle)
+                return nil
+            }
             guard isNewer(update.currentVersion, than: installedVersion) else { return nil }
             return Item(id: "\(Source.packageManager.rawValue):\(update.name)",
                         source: .packageManager,
@@ -308,6 +466,7 @@ enum AppUpdatesSupport {
                         bundleID: bundle.bundleID,
                         packageKind: .cask)
         }
+        return (items, uncheckedApps)
     }
 
     /// CLI formulae have no app bundle on disk: the brew record is the whole
@@ -336,14 +495,23 @@ enum AppUpdatesSupport {
     static func packageBundle(for record: HomebrewCaskRecord,
                               apps: [InstalledApp],
                               homeDirectory: String = NSHomeDirectory()) -> InstalledApp? {
+        let candidates = packageBundleCandidates(for: record, apps: apps, homeDirectory: homeDirectory)
+        return candidates.count == 1 ? candidates[0] : nil
+    }
+
+    /// Every installed bundle a receipt could describe. One is its bundle;
+    /// more than one leaves the receipt ambiguous, and none means the app
+    /// is gone.
+    static func packageBundleCandidates(for record: HomebrewCaskRecord,
+                                        apps: [InstalledApp],
+                                        homeDirectory: String = NSHomeDirectory()) -> [InstalledApp] {
         if !record.appPaths.isEmpty {
             let managedPaths = Set(record.appPaths.map {
                 URL(fileURLWithPath: $0).standardizedFileURL.path
             })
-            let exact = apps.filter {
+            return apps.filter {
                 managedPaths.contains(URL(fileURLWithPath: $0.path).standardizedFileURL.path)
             }
-            return exact.count == 1 ? exact[0] : nil
         }
         let names = Set(candidateBundleNames(for: record))
         let standardDirectories = Set([
@@ -352,12 +520,11 @@ enum AppUpdatesSupport {
                 .appendingPathComponent("Applications", isDirectory: true)
                 .standardizedFileURL.path,
         ])
-        let candidates = apps.filter {
+        return apps.filter {
             let url = URL(fileURLWithPath: $0.path).standardizedFileURL
             return names.contains(url.lastPathComponent)
                 && standardDirectories.contains(url.deletingLastPathComponent().path)
         }
-        return candidates.count == 1 ? candidates[0] : nil
     }
 
     /// App bundles a package might have put in place. Some packages install
@@ -376,15 +543,35 @@ enum AppUpdatesSupport {
     /// only, minus anything the package manager already answers for, so no
     /// app can show up twice and no identifier leaves the Mac needlessly.
     static func appStoreCandidates(apps: [InstalledApp],
-                                   coveredPaths: Set<String>) -> [InstalledApp] {
-        var seen = Set<String>()
-        return apps.filter { app in
+                                   coveredPaths: Set<String>)
+        -> (candidates: [InstalledApp], ambiguous: [InstalledApp]) {
+        // Only store copies the lookup would really ask about can dispute
+        // an identity: a direct download sharing the bundle ID (Xcode-beta
+        // next to the store Xcode) is never a store candidate.
+        splitAmbiguousCopies(apps.filter { app in
             app.isFromAppStore
                 && !app.bundleID.isEmpty
                 && !app.version.isEmpty
                 && !coveredPaths.contains(app.path)
-                && seen.insert(app.bundleID).inserted
+        })
+    }
+
+    /// Copies sharing one bundle ID among the apps a single source would
+    /// check: its answer cannot say which copy it describes, so every such
+    /// copy leaves the lookup and is reported unchecked, never dropped.
+    static func splitAmbiguousCopies(_ apps: [InstalledApp])
+        -> (candidates: [InstalledApp], ambiguous: [InstalledApp]) {
+        let copies = Dictionary(grouping: apps) { $0.bundleID }.mapValues(\.count)
+        var candidates: [InstalledApp] = []
+        var ambiguous: [InstalledApp] = []
+        for app in apps {
+            if copies[app.bundleID, default: 0] > 1 {
+                ambiguous.append(app)
+            } else {
+                candidates.append(app)
+            }
         }
+        return (candidates, ambiguous)
     }
 
     /// The public store lookup takes several identifiers at once, so a whole
@@ -485,8 +672,16 @@ enum AppUpdatesSupport {
     static func appStoreUpdates(apps: [InstalledApp],
                                 storeVersions: [String: StoreEntry],
                                 operatingSystemVersion: String) -> [Item] {
-        apps.compactMap { app in
-            guard let entry = storeVersions[app.bundleID] else { return nil }
+        // A bundle identity with two installed copies is ambiguous: the
+        // store entry cannot say which copy it describes, so neither is
+        // offered an action.
+        let ambiguousBundleIDs = Set(
+            Dictionary(grouping: apps) { $0.bundleID }
+                .filter { $0.value.count > 1 }
+                .map(\.key))
+        return apps.compactMap { app in
+            guard !ambiguousBundleIDs.contains(app.bundleID),
+                  let entry = storeVersions[app.bundleID] else { return nil }
             if let minimum = entry.minimumOSVersion,
                compare(operatingSystemVersion, minimum) == .orderedAscending { return nil }
             guard isNewer(entry.version, than: app.version) else { return nil }
@@ -556,6 +751,9 @@ enum AppUpdatesSupport {
     /// already owned by the package source never cross into this source.
     static func onlineCatalogCandidates(apps: [InstalledApp],
                                         coveredPaths: Set<String>) -> [InstalledApp] {
+        // Installed copies sharing a bundle ID stay here: the publisher
+        // feed answers by path, and onlineCatalogFindings reports the
+        // catalog's own ambiguity as unchecked.
         apps.filter {
             !$0.isFromAppStore
                 && !$0.bundleID.isEmpty
@@ -569,9 +767,24 @@ enum AppUpdatesSupport {
     static func onlineCatalogFindings(apps: [InstalledApp],
                                       catalog: [CatalogEntry],
                                       operatingSystemVersion: String,
-                                      ignoredTokens: Set<String> = []) -> (items: [Item], checkedPaths: Set<String>) {
+                                      ignoredTokens: Set<String> = []) -> (items: [Item], checkedPaths: Set<String>, uncheckedPaths: Set<String>) {
         var entriesByName: [String: [CatalogEntry]] = [:]
         var entriesByID: [String: [CatalogEntry]] = [:]
+        // Bundle ID claims across every cask. The ID route keeps only
+        // entries declaring a single identity, so one surviving entry can
+        // still be one of two claimants there: such an identity is
+        // disputed on that route. The name route needs no such set: its
+        // filtered single-match rule already refuses two claimants.
+        // Like the matches themselves, only casks this macOS can install
+        // claim an identity.
+        var tokensByBundleID: [String: Set<String>] = [:]
+        for entry in catalog where !ignoredTokens.contains(entry.token)
+            && isCompatible(entry, operatingSystemVersion: operatingSystemVersion) {
+            for bundleID in entry.bundleIDs {
+                tokensByBundleID[bundleID, default: []].insert(entry.token)
+            }
+        }
+        let ambiguousBundleIDs = Set(tokensByBundleID.filter { $0.value.count > 1 }.map(\.key))
         for entry in catalog where !ignoredTokens.contains(entry.token) {
             for name in entry.appNames {
                 entriesByName[name, default: []].append(entry)
@@ -584,18 +797,56 @@ enum AppUpdatesSupport {
         }
 
         var checkedPaths = Set<String>()
-        let items = apps.compactMap { app -> Item? in
+        // A matched app that cannot be answered honestly (a disputed
+        // identity, two installed copies of one bundle ID, or versions that
+        // cannot be compared) is not checked and not current: it stays
+        // apart so the panel can name it instead of claiming coverage it
+        // never had. An app the catalog does not match at all claims
+        // nothing, copies included.
+        let copyPaths = Set(splitAmbiguousCopies(apps).ambiguous.map(\.path))
+        var uncheckedPaths = Set<String>()
+        let items: [Item] = apps.compactMap { app -> Item? in
             let installedName = URL(fileURLWithPath: app.path).lastPathComponent
             let named = entriesByName[installedName] ?? []
-            let matches = named.isEmpty
+            let matchedByID = named.isEmpty
+            let matches = matchedByID
                 ? entriesByID[app.bundleID] ?? []
                 : named.filter { $0.bundleIDs.isEmpty || $0.bundleIDs.contains(app.bundleID) }
-            guard matches.count == 1, let entry = matches.first else { return nil }
-            guard !isUncomparable(entry.version),
-                  isCompatible(entry,
-                               operatingSystemVersion: operatingSystemVersion) else { return nil }
+            // Only claimants this macOS can install compete: a cask limited
+            // to other releases never makes the match ambiguous.
+            let compatible = matches.filter {
+                isCompatible($0, operatingSystemVersion: operatingSystemVersion)
+            }
+            guard !compatible.isEmpty else { return nil }
+            guard compatible.count == 1, let entry = compatible.first,
+                  !copyPaths.contains(app.path),
+                  !matchedByID || !ambiguousBundleIDs.contains(app.bundleID) else {
+                uncheckedPaths.insert(app.path)
+                return nil
+            }
+            guard isComparableCatalogVersion(entry.version),
+                  isComparableCatalogVersion(app.version) else {
+                uncheckedPaths.insert(app.path)
+                return nil
+            }
             // Current versions are covered too; absence of a row alone proves nothing.
-            if !isUncomparable(app.version) { checkedPaths.insert(app.path) }
+            checkedPaths.insert(app.path)
+            // Builds equal to the catalog build mean this exact release,
+            // even when the marketing strings differ in representation
+            // ("3.5" against "3.5.262"): the build decides, never the
+            // shorter marketing core. A catalog version without a build half
+            // that spells the installed build ("3.33.3.141967" for a 3.33.3
+            // bundle built 3.33.3.141967) is that same release too. Equal
+            // builds count only while the installed marketing version is a
+            // leading part of the catalog's, so a small build counter ("4")
+            // can never hide a newer release ("4.0" over an installed 3.9).
+            if let installedBuild = distinctBuild(of: app),
+               let catalogBuild = catalogBuild(of: entry.version)
+                ?? (entry.version.contains(",") ? nil : versionCore(entry.version)),
+               catalogBuild == installedBuild,
+               marketingLeads(app.version, entry.version) {
+                return nil
+            }
             let latest = versionCore(entry.version)
             guard isNewer(latest, than: app.version) else { return nil }
             return Item(id: "\(Source.onlineCatalog.rawValue):\(app.path)",
@@ -608,7 +859,38 @@ enum AppUpdatesSupport {
                         storePage: nil,
                         bundleID: app.bundleID)
         }
-        return (items, checkedPaths)
+        return (items, checkedPaths, uncheckedPaths)
+    }
+
+    /// The build half of a catalog version ("3.5.262,260717d" carries build
+    /// "260717d"), present only when the catalog reports one and it carries
+    /// a digit. A digit-less tail is an unreported placeholder, not a build.
+    private static func catalogBuild(of version: String) -> String? {
+        guard let comma = version.firstIndex(of: ",") else { return nil }
+        let build = String(version[version.index(after: comma)...])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !build.isEmpty,
+              build.contains(where: { $0.isASCII && $0.isNumber }) else { return nil }
+        return build
+    }
+
+    /// Whether every part of the installed marketing version matches the
+    /// catalog's marketing version from its start ("3.5" leads "3.5.262").
+    private static func marketingLeads(_ installed: String, _ catalog: String) -> Bool {
+        let installedParts = parts(of: versionCore(installed))
+        let catalogParts = parts(of: versionCore(catalog))
+        return !installedParts.isEmpty && installedParts.count <= catalogParts.count
+            && zip(installedParts, catalogParts).allSatisfy { comparePart($0, $1) == .orderedSame }
+    }
+
+    /// The installed build only when the bundle reports one apart from its
+    /// marketing version, the same distinctness rule the publisher feed
+    /// comparison uses.
+    private static func distinctBuild(of app: InstalledApp) -> String? {
+        let build = app.buildVersion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !build.isEmpty, build != app.version,
+              build.contains(where: { $0.isASCII && $0.isNumber }) else { return nil }
+        return build
     }
 
     private static func isCompatible(_ entry: CatalogEntry,

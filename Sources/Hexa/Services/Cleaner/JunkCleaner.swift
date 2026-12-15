@@ -821,7 +821,14 @@ final class JunkCleaner: ObservableObject {
             let initialMatcher = IgnoredMatcher(paths: ignoreStore.pathSet())
             let installed = Self.installedBundleIDs(cancellation: cancellation)
             guard !cancellation.isCancelled else { return }
-            let ownership = OwnershipDiscovery(installed: installed)
+            let pluginIDs = Self.audioPluginBundleIDs(cancellation: cancellation, home: home)
+            let ownership = OwnershipDiscovery(installed: installed.union(pluginIDs))
+            let xcodeIsRunning = Self.runningBundleIDs().contains(CleanerPolicy.xcodeBundleID)
+            // Caches and logs never consulted the installed set: they offered
+            // rebuildable caches of installed apps on purpose. Only the
+            // plug-in identifiers join those passes, so a Mac without audio
+            // plug-ins scans caches and logs exactly as before.
+            let cacheOwnership = CleanerSupport.OwnershipIndex(installed: pluginIDs)
             // A path claimed by the leftover scan must not reappear under
             // caches or logs: one path, one row, one decision.
             var claimed = Set<String>()
@@ -865,9 +872,9 @@ final class JunkCleaner: ObservableObject {
                         Self.makeBrowserItem(from: res, category: .browserSiteData, matcher: initialMatcher)
                     }
                 }),
-                (.caches, { Self.filterIgnoredItems(Self.scanCaches(excluding: claimed, home: home), using: initialMatcher) }),
-                (.logs, { Self.filterIgnoredItems(Self.scanLogs(excluding: claimed), using: initialMatcher) }),
-                (.developer, { Self.filterIgnoredItems(Self.scanDeveloperJunk(), using: initialMatcher) }),
+                (.caches, { Self.filterIgnoredItems(Self.scanCaches(excluding: claimed, home: home, ownership: cacheOwnership), using: initialMatcher) }),
+                (.logs, { Self.filterIgnoredItems(Self.scanLogs(excluding: claimed, ownership: cacheOwnership), using: initialMatcher) }),
+                (.developer, { Self.filterIgnoredItems(Self.scanDeveloperJunk(xcodeIsRunning: xcodeIsRunning), using: initialMatcher) }),
                 (.trash, { Self.scanTrash(home: home, matcher: initialMatcher, cancellation: cancellation) }),
                 (.deviceBackups, { Self.filterIgnoredItems(Self.scanDeviceBackups(), using: initialMatcher) }),
                 (.packageCaches, { Self.filterIgnoredItems(Self.scanPackageCaches(home: home), using: initialMatcher) }),
@@ -1551,6 +1558,44 @@ final class JunkCleaner: ObservableObject {
         return ids
     }
 
+    /// Bundle identifiers of the audio plug-ins installed on this Mac: the
+    /// bundles under the Audio Plug-Ins folders, read from their Info.plist.
+    /// A plug-in ships with its host, so its identifier is a living owner for
+    /// the cache, log, leftover and launch plist passes. A folder that is
+    /// missing or cannot be read contributes nothing, never an error.
+    private static func audioPluginBundleIDs(cancellation: CleanerSupport.ScanCancellation? = nil,
+                                             home: String = NSHomeDirectory()) -> Set<String> {
+        var ids = Set<String>()
+        let roots = [home + "/Library/Audio/Plug-Ins", "/Library/Audio/Plug-Ins"]
+        let fm = FileManager.default
+        // HAL drivers (virtual and aggregate devices) live under HAL as
+        // .driver bundles beside the instrument and effect formats.
+        let bundleExtensions: Set<String> = ["component", "vst", "vst3", "clap", "dpm", "aaxplugin", "driver"]
+
+        func collectBundles(at url: URL, depth: Int) {
+            guard depth >= 0, cancellation?.isCancelled != true else { return }
+            guard let entries = try? fm.contentsOfDirectory(
+                at: url, includingPropertiesForKeys: [],
+                options: [.skipsHiddenFiles]) else { return }
+            for entry in entries {
+                guard cancellation?.isCancelled != true else { return }
+                if bundleExtensions.contains(entry.pathExtension.lowercased()) {
+                    if let identifier = Bundle(url: entry)?.bundleIdentifier, !identifier.isEmpty {
+                        ids.insert(identifier.lowercased())
+                    }
+                } else {
+                    collectBundles(at: entry, depth: depth - 1)
+                }
+            }
+        }
+
+        for root in roots {
+            guard cancellation?.isCancelled != true else { return [] }
+            collectBundles(at: URL(fileURLWithPath: root, isDirectory: true), depth: 2)
+        }
+        return ids
+    }
+
     /// The final say on whether a candidate identifier has a living owner:
     /// the collected set (family match), the vendor namespace rule (suites
     /// and updaters share a namespace with sibling identifiers), and Launch
@@ -1648,7 +1693,9 @@ final class JunkCleaner: ObservableObject {
         cancellation: CleanerSupport.ScanCancellation? = nil,
         isRegistered: (String) -> Bool = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
     ) -> [Item] {
-        scanLeftovers(ownership: OwnershipDiscovery(installed: installed), home: home,
+        scanLeftovers(ownership: OwnershipDiscovery(
+                          installed: installed.union(audioPluginBundleIDs(cancellation: cancellation, home: home))),
+                      home: home,
                       includeSystemLibrary: includeSystemLibrary, cancellation: cancellation,
                       isRegistered: isRegistered)
     }
@@ -1808,13 +1855,15 @@ final class JunkCleaner: ObservableObject {
         return sorted(found)
     }
 
-    private static func scanCaches(excluding claimed: Set<String>, home: String = NSHomeDirectory()) -> [Item] {
+    private static func scanCaches(excluding claimed: Set<String>, home: String = NSHomeDirectory(),
+                                    ownership: CleanerSupport.OwnershipIndex? = nil) -> [Item] {
         let fm = FileManager.default
         let dir = home + "/Library/Caches"
         guard let entries = try? fm.contentsOfDirectory(atPath: dir) else { return [] }
         var found: [Item] = []
         for entry in entries where !entry.hasPrefix(".") {
             guard !CleanerPolicy.isExcludedCacheEntry(entry) else { continue }
+            guard !CleanerPolicy.entryBelongsToLivingOwner(entry, ownership: ownership) else { continue }
             let url = URL(fileURLWithPath: dir).appendingPathComponent(entry)
             let path = url.standardizedFileURL.path
             guard !claimed.contains(path) else { continue }
@@ -1829,7 +1878,8 @@ final class JunkCleaner: ObservableObject {
                     let childPath = childURL.standardizedFileURL.path
                     guard !claimed.contains(childPath),
                           !claimed.contains(where: { $0.hasPrefix(childPath + "/") }),
-                          !CleanerPolicy.isExcludedCacheEntry(child) else { continue }
+                          !CleanerPolicy.isExcludedCacheEntry(child),
+                          !CleanerPolicy.entryBelongsToLivingOwner(child, ownership: ownership) else { continue }
                     let size = directorySize(of: childURL, fm: fm)
                     guard size > 0 else { continue }
                     found.append(Item(url: childURL, category: .caches, size: size,
@@ -1847,14 +1897,16 @@ final class JunkCleaner: ObservableObject {
         return sorted(found)
     }
 
-    private static func scanLogs(excluding claimed: Set<String>) -> [Item] {
+    private static func scanLogs(excluding claimed: Set<String>,
+                                 ownership: CleanerSupport.OwnershipIndex? = nil) -> [Item] {
         let fm = FileManager.default
         var found: [Item] = []
         let logsDir = NSHomeDirectory() + "/Library/Logs"
         if let entries = try? fm.contentsOfDirectory(atPath: logsDir) {
             for entry in entries where entry != "DiagnosticReports"
                 && !entry.hasPrefix(".")
-                && !CleanerPolicy.isExcludedCacheEntry(entry) {
+                && !CleanerPolicy.isExcludedCacheEntry(entry)
+                && !CleanerPolicy.entryBelongsToLivingOwner(entry, ownership: ownership) {
                 let url = URL(fileURLWithPath: logsDir).appendingPathComponent(entry)
                 guard !claimed.contains(url.standardizedFileURL.path) else { continue }
                 let size = directorySize(of: url, fm: fm)
@@ -1873,7 +1925,7 @@ final class JunkCleaner: ObservableObject {
         return sorted(found)
     }
 
-    private static func scanDeveloperJunk() -> [Item] {
+    private static func scanDeveloperJunk(xcodeIsRunning: Bool = false) -> [Item] {
         let fm = FileManager.default
         var found: [Item] = []
         for path in CleanerPolicy.developerJunkPaths {
@@ -1883,7 +1935,8 @@ final class JunkCleaner: ObservableObject {
             guard size > 0 else { continue }
             found.append(Item(url: url, category: .developer, size: size,
                               detail: url.lastPathComponent,
-                              recommended: CleanerPolicy.precheckDeveloper))
+                              recommended: CleanerPolicy.precheckDeveloperEntry(path: path,
+                                                                                 xcodeIsRunning: xcodeIsRunning)))
         }
         return sorted(found)
     }
