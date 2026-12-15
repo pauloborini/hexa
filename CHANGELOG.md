@@ -3,6 +3,263 @@
 
 # Changelog
 
+## [0.7.0] - 2026-12-15
+
+<!-- locale: en-US -->
+### App Updates
+- Beta, alpha and release candidate versions are now ordered correctly, so a final release is offered over its betas and a beta is never offered over the final release.
+- Version labels with a commit code or build tag no longer show updates that do not exist.
+- Apps whose version cannot be checked reliably, such as two copies of the same app, now appear as not checked instead of showing a wrong answer.
+
+### Cleaner
+- Caches and logs that belong to installed audio plug-ins and drivers are no longer offered as junk.
+- Xcode's DerivedData starts unselected while Xcode is open.
+
+### Monitor
+- Memory pressure now shows the free memory percentage next to the level, for example "Normal · 42%".
+- Battery power on Apple silicon Macs is read directly from the battery, for a more accurate figure.
+
+### Settings
+- The exported settings file can be read only by your user account.
+
+<!-- locale: pt-BR -->
+### App Updates
+- Versões beta, alpha e release candidate agora seguem a ordem certa: a versão final é oferecida sobre as betas, e uma beta nunca é oferecida sobre a versão final.
+- Versões com código de commit ou marcação de build não mostram mais atualizações que não existem.
+- Apps cuja versão não pode ser conferida com segurança, como duas cópias do mesmo app, agora aparecem como não verificados, em vez de mostrar uma resposta errada.
+
+### Cleaner
+- Caches e logs de plug-ins e drivers de áudio instalados não são mais oferecidos como lixo.
+- O DerivedData do Xcode começa desmarcado enquanto o Xcode estiver aberto.
+
+### Monitor
+- A pressão de memória agora mostra a porcentagem de memória livre ao lado do nível, por exemplo "Normal · 42%".
+- A potência da bateria em Macs com Apple silicon é lida direto da bateria, com um valor mais preciso.
+
+### Ajustes
+- O arquivo de ajustes exportado só pode ser lido pela sua conta de usuário.
+
+<!-- locale: tr -->
+### Uygulama Güncellemeleri
+- Beta, alfa ve sürüm adayı sürümleri artık doğru sırada: son sürüm betalarının yerine sunulur ve bir beta asla son sürümün yerine sunulmaz.
+- Commit kodu veya derleme etiketi içeren sürümler artık var olmayan güncellemeler göstermez.
+- Sürümü güvenilir şekilde denetlenemeyen uygulamalar, örneğin aynı uygulamanın iki kopyası, yanlış bir yanıt yerine artık denetlenmedi olarak görünür.
+
+### Temizleyici
+- Yüklü ses eklentilerine ve sürücülerine ait önbellekler ve günlükler artık gereksiz dosya olarak sunulmaz.
+- Xcode açıkken Xcode'un DerivedData klasörü seçilmemiş olarak başlar.
+
+### Monitör
+- Bellek baskısı artık düzeyin yanında boş bellek yüzdesini gösterir, örneğin "Normal · %42".
+- Apple silicon Mac'lerde pil gücü doğrudan pilden okunur ve daha doğru bir değer verir.
+
+### Ayarlar
+- Dışa aktarılan ayarlar dosyasını yalnızca sizin kullanıcı hesabınız okuyabilir.
+
+<!-- locale: ru -->
+### Обновления приложений
+- Бета-, альфа-версии и релиз-кандидаты теперь упорядочены правильно: финальный релиз предлагается вместо бета-версий, а бета-версия никогда не предлагается вместо финального релиза.
+- Версии с кодом коммита или меткой сборки больше не показывают несуществующие обновления.
+- Приложения, версию которых нельзя надёжно проверить, например две копии одного приложения, теперь отображаются как непроверенные, а не с неверным ответом.
+
+### Очистка
+- Кэши и журналы установленных аудиоплагинов и драйверов больше не предлагаются как мусор.
+- Папка DerivedData Xcode изначально не выбрана, пока Xcode открыт.
+
+### Монитор
+- Давление памяти теперь показывает процент свободной памяти рядом с уровнем, например «Норма · 42%».
+- Мощность аккумулятора на Mac с Apple silicon считывается напрямую с аккумулятора и даёт более точное значение.
+
+### Настройки
+- Экспортированный файл настроек может читать только ваша учётная запись.
+
+<!-- locale: es -->
+### Actualizaciones de apps
+- Las versiones beta, alfa y release candidate ahora siguen el orden correcto: la versión final se ofrece por encima de sus betas y una beta nunca se ofrece por encima de la versión final.
+- Las versiones con un código de commit o una etiqueta de compilación ya no muestran actualizaciones que no existen.
+- Las apps cuya versión no se puede comprobar con seguridad, como dos copias de la misma app, ahora aparecen como no comprobadas en lugar de mostrar una respuesta incorrecta.
+
+### Limpiador
+- Las cachés y los registros de los plug-ins y controladores de audio instalados ya no se ofrecen como basura.
+- La carpeta DerivedData de Xcode empieza sin seleccionar mientras Xcode está abierto.
+
+### Monitor
+- La presión de memoria ahora muestra el porcentaje de memoria libre junto al nivel, por ejemplo "Normal · 42 %".
+- La potencia de la batería en los Mac con Apple silicon se lee directamente de la batería, con un valor más preciso.
+
+### Ajustes
+- El archivo de ajustes exportado solo puede leerlo tu cuenta de usuario.
+
+<!-- locale: sk -->
+### Aktualizácie aplikácií
+- Verzie beta, alfa a release candidate sú teraz v správnom poradí: finálne vydanie sa ponúkne namiesto jeho beta verzií a beta verzia sa nikdy neponúkne namiesto finálneho vydania.
+- Verzie s kódom commitu alebo označením zostavy už nezobrazujú aktualizácie, ktoré neexistujú.
+- Aplikácie, ktorých verziu nemožno spoľahlivo overiť, napríklad dve kópie tej istej aplikácie, sa teraz zobrazujú ako neoverené namiesto nesprávnej odpovede.
+
+### Čistič
+- Vyrovnávacie pamäte a záznamy nainštalovaných zvukových doplnkov a ovládačov sa už neponúkajú ako nepotrebné súbory.
+- Priečinok DerivedData z Xcode je na začiatku neoznačený, kým je Xcode otvorený.
+
+### Monitor
+- Tlak na pamäť teraz vedľa úrovne zobrazuje percento voľnej pamäte, napríklad „Normálny · 42 %“.
+- Výkon batérie na Macoch s Apple silicon sa číta priamo z batérie a hodnota je presnejšia.
+
+### Nastavenia
+- Exportovaný súbor nastavení môže čítať iba váš používateľský účet.
+
+<!-- locale: de -->
+### App-Updates
+- Beta-, Alpha- und Release-Candidate-Versionen werden jetzt richtig sortiert: Die finale Version wird statt ihrer Betas angeboten, und eine Beta wird nie statt der finalen Version angeboten.
+- Versionen mit Commit-Code oder Build-Kennung zeigen keine Updates mehr an, die es nicht gibt.
+- Apps, deren Version sich nicht zuverlässig prüfen lässt, etwa zwei Kopien derselben App, erscheinen jetzt als nicht geprüft statt mit einer falschen Antwort.
+
+### Bereinigung
+- Caches und Protokolle installierter Audio-Plug-ins und -Treiber werden nicht mehr als Datenmüll angeboten.
+- Der DerivedData-Ordner von Xcode ist nicht ausgewählt, solange Xcode geöffnet ist.
+
+### Monitor
+- Der Speicherdruck zeigt jetzt neben der Stufe den Anteil freien Speichers an, zum Beispiel „Normal · 42 %“.
+- Die Akkuleistung auf Macs mit Apple Silicon wird direkt vom Akku gelesen und ist dadurch genauer.
+
+### Einstellungen
+- Die exportierte Einstellungsdatei kann nur Ihr Benutzeraccount lesen.
+
+<!-- locale: fr -->
+### Mises à jour des apps
+- Les versions bêta, alpha et release candidate sont désormais triées correctement : la version finale est proposée plutôt que ses bêtas, et une bêta n’est jamais proposée à la place de la version finale.
+- Les versions comportant un code de commit ou une étiquette de build n’affichent plus de mises à jour inexistantes.
+- Les apps dont la version ne peut pas être vérifiée de façon fiable, comme deux copies de la même app, apparaissent désormais comme non vérifiées au lieu d’afficher une réponse erronée.
+
+### Nettoyage
+- Les caches et journaux des plug-ins et pilotes audio installés ne sont plus proposés comme fichiers inutiles.
+- Le dossier DerivedData de Xcode n’est pas sélectionné tant que Xcode est ouvert.
+
+### Moniteur
+- La pression mémoire affiche désormais le pourcentage de mémoire libre à côté du niveau, par exemple « Normale · 42 % ».
+- La puissance de la batterie sur les Mac à puce Apple est lue directement depuis la batterie, pour une valeur plus précise.
+
+### Réglages
+- Le fichier de réglages exporté ne peut être lu que par votre compte utilisateur.
+
+<!-- locale: it -->
+### Aggiornamenti app
+- Le versioni beta, alpha e release candidate ora seguono l’ordine corretto: la versione finale viene proposta al posto delle sue beta e una beta non viene mai proposta al posto della versione finale.
+- Le versioni con un codice di commit o un’etichetta di build non mostrano più aggiornamenti inesistenti.
+- Le app la cui versione non può essere verificata in modo affidabile, come due copie della stessa app, ora appaiono come non verificate invece di mostrare una risposta errata.
+
+### Pulizia
+- Le cache e i log di plug-in e driver audio installati non vengono più proposti come file inutili.
+- La cartella DerivedData di Xcode parte non selezionata mentre Xcode è aperto.
+
+### Monitor
+- La pressione della memoria ora mostra la percentuale di memoria libera accanto al livello, ad esempio «Normale · 42%».
+- La potenza della batteria sui Mac con Apple silicon viene letta direttamente dalla batteria, con un valore più preciso.
+
+### Impostazioni
+- Il file delle impostazioni esportato può essere letto solo dal tuo account utente.
+
+<!-- locale: ja -->
+### App のアップデート
+- ベータ版、アルファ版、リリース候補版が正しい順序で扱われるようになりました。正式版はそのベータ版より優先して提示され、ベータ版が正式版より優先して提示されることはありません。
+- コミットコードやビルドラベルを含むバージョンで、存在しないアップデートが表示されなくなりました。
+- 同じ App の 2 つのコピーなど、バージョンを確実に確認できない App は、誤った結果を示す代わりに「未確認」として表示されるようになりました。
+
+### クリーナー
+- インストール済みのオーディオプラグインやドライバのキャッシュとログが、不要なファイルとして提示されなくなりました。
+- Xcode が開いている間、Xcode の DerivedData は選択されていない状態で表示されます。
+
+### モニタ
+- メモリプレッシャーのレベルの横に空きメモリの割合が表示されるようになりました（例：「正常 · 42%」）。
+- Apple シリコン搭載 Mac では、バッテリーの電力をバッテリーから直接読み取り、より正確な値を表示します。
+
+### 設定
+- 書き出した設定ファイルは、あなたのユーザアカウントだけが読み取れます。
+
+<!-- locale: ko -->
+### 앱 업데이트
+- 베타, 알파, 릴리스 후보 버전이 이제 올바른 순서로 정렬됩니다. 정식 버전은 베타보다 우선 제공되며, 베타가 정식 버전보다 우선 제공되는 일은 없습니다.
+- 커밋 코드나 빌드 표시가 붙은 버전에서 더 이상 존재하지 않는 업데이트가 표시되지 않습니다.
+- 같은 앱의 사본 두 개처럼 버전을 확실히 확인할 수 없는 앱은 잘못된 결과 대신 확인되지 않음으로 표시됩니다.
+
+### 클리너
+- 설치된 오디오 플러그인과 드라이버의 캐시와 로그가 더 이상 정크로 제안되지 않습니다.
+- Xcode가 열려 있는 동안 Xcode의 DerivedData는 선택되지 않은 상태로 시작합니다.
+
+### 모니터
+- 메모리 압력 수준 옆에 여유 메모리 비율이 표시됩니다(예: "정상 · 42%").
+- Apple 실리콘 Mac에서 배터리 전력을 배터리에서 직접 읽어 더 정확한 값을 보여 줍니다.
+
+### 설정
+- 내보낸 설정 파일은 사용자 본인의 계정만 읽을 수 있습니다.
+
+<!-- locale: uk -->
+### Оновлення застосунків
+- Бета-, альфа-версії та реліз-кандидати тепер упорядковано правильно: фінальний реліз пропонується замість бета-версій, а бета-версія ніколи не пропонується замість фінального релізу.
+- Версії з кодом коміту або позначкою збірки більше не показують оновлень, яких не існує.
+- Застосунки, версію яких не можна надійно перевірити, наприклад дві копії одного застосунку, тепер показуються як неперевірені, а не з неправильною відповіддю.
+
+### Очищення
+- Кеші та журнали встановлених аудіоплагінів і драйверів більше не пропонуються як непотріб.
+- Папка DerivedData у Xcode спочатку не вибрана, поки Xcode відкрито.
+
+### Монітор
+- Тиск пам’яті тепер показує відсоток вільної пам’яті поруч із рівнем, наприклад «Норма · 42%».
+- Потужність акумулятора на Mac з Apple silicon зчитується безпосередньо з акумулятора і дає точніше значення.
+
+### Параметри
+- Експортований файл параметрів може читати лише ваш обліковий запис.
+
+<!-- locale: zh-Hans -->
+### 应用更新
+- 测试版、Alpha 版和候选发布版现在按正确顺序排列：正式版会优先于其测试版提供，测试版永远不会优先于正式版提供。
+- 带有提交代码或构建标记的版本不再显示并不存在的更新。
+- 无法可靠检查版本的应用（例如同一应用的两个副本）现在会显示为未检查，而不是给出错误结果。
+
+### 清理
+- 已安装的音频插件和驱动程序的缓存与日志不再作为垃圾提供清理。
+- Xcode 打开期间，Xcode 的 DerivedData 默认不勾选。
+
+### 监视器
+- 内存压力现在会在级别旁显示可用内存百分比，例如“正常 · 42%”。
+- 在搭载 Apple 芯片的 Mac 上，电池功率直接从电池读取，数值更准确。
+
+### 设置
+- 导出的设置文件只有你的用户帐户可以读取。
+
+<!-- locale: zh-TW -->
+### App 更新
+- 測試版、Alpha 版與候選發行版現在會依正確順序排列：正式版會優先於其測試版提供，測試版絕不會優先於正式版提供。
+- 帶有提交代碼或建置標記的版本不再顯示並不存在的更新。
+- 無法可靠檢查版本的 App（例如同一 App 的兩個副本）現在會顯示為未檢查，而不是給出錯誤結果。
+
+### 清理
+- 已安裝的音訊外掛與驅動程式的快取和記錄不再被當作垃圾提供清理。
+- Xcode 開啟期間，Xcode 的 DerivedData 預設不勾選。
+
+### 監視器
+- 記憶體壓力現在會在等級旁顯示可用記憶體百分比，例如「正常 · 42%」。
+- 在搭載 Apple 晶片的 Mac 上，電池功率直接從電池讀取，數值更準確。
+
+### 設定
+- 匯出的設定檔只有你的使用者帳號可以讀取。
+
+<!-- locale: zh-HK -->
+### App 更新
+- 測試版、Alpha 版同候選發行版而家會按正確次序排列：正式版會優先於佢嘅測試版提供，測試版永遠唔會優先於正式版提供。
+- 帶有提交代碼或者建置標記嘅版本唔會再顯示唔存在嘅更新。
+- 無法可靠檢查版本嘅 App（例如同一個 App 嘅兩個副本）而家會顯示為未檢查，而唔係畀出錯誤結果。
+
+### 清理
+- 已安裝嘅音訊外掛同驅動程式嘅快取同記錄唔會再當作垃圾提供清理。
+- Xcode 開咗嘅時候，Xcode 嘅 DerivedData 預設唔剔選。
+
+### 監視器
+- 記憶體壓力而家會喺等級旁邊顯示可用記憶體百分比，例如「正常 · 42%」。
+- 喺搭載 Apple 晶片嘅 Mac 上，電池功率直接由電池讀取，數值更準確。
+
+### 設定
+- 匯出嘅設定檔只有你嘅用戶帳戶可以讀取。
+
 ## [0.6.0] - 2026-12-07
 
 <!-- locale: en-US -->
