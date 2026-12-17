@@ -197,6 +197,7 @@ final class ModuleLocalizationParityTests: XCTestCase {
                 ("brightness", FeatureStrings.brightness(language)),
                 ("killProcess", FeatureStrings.killProcess(language)),
                 ("portManager", FeatureStrings.portManager(language)),
+                ("startupManager", FeatureStrings.startupManager(language)),
                 ("screenshot", FeatureStrings.screenshot(language)),
                 ("notchMusicExtras", FeatureStrings.notchMusicExtras(language)),
                 ("notchActivities", FeatureStrings.notchActivities(language)),

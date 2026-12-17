@@ -10,7 +10,7 @@ enum SidebarModule: CaseIterable {
     /// Membros na ordem do segmento.
     var members: [AppFeature] {
         switch self {
-        case .maintenance: return [.cleaner, .maintenanceTasks, .uninstaller, .appUpdates]
+        case .maintenance: return [.cleaner, .maintenanceTasks, .uninstaller, .appUpdates, .startupManager]
         case .processesAndPorts: return [.killProcess, .portManager]
         case .screenCapture: return [.screenshot, .screenOCR]
         case .energyAndDisplay: return [.keepAwake, .brightness]

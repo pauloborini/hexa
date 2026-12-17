@@ -418,6 +418,7 @@ private struct OnboardingModuleRow: View {
         case .brightness: return "sun.max"
         case .killProcess: return "xmark.octagon"
         case .portManager: return "point.3.connected.trianglepath.dotted"
+        case .startupManager: return "power"
         case .dockDisplayLock: return "panel-bottom"
         case .menuBarHiding: return "menubar.dock.rectangle"
         case .windowManager: return "layout-grid"

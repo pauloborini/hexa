@@ -19,7 +19,7 @@ enum AppFeature: String, CaseIterable {
     // Energy and display: Keep Awake, brightness (keyboard light rides with it)
     case keepAwake, brightness
     // Tools
-    case mediaTools, cleaner, maintenanceTasks, uninstaller, appUpdates, killProcess, portManager
+    case mediaTools, cleaner, maintenanceTasks, uninstaller, appUpdates, killProcess, portManager, startupManager
     // Screen capture and OCR (the capture module: the capture tool, its editor,
     // region and window capture, recent captures and screen text)
     case screenshot, screenOCR
@@ -88,7 +88,7 @@ extension AppFeature {
         case .keepAwake, .brightness:
             return .energyDisplay
         case .mediaTools, .cleaner, .maintenanceTasks, .uninstaller, .appUpdates, .killProcess, .portManager,
-             .screenshot, .screenOCR, .dockDisplayLock, .menuBarHiding, .windowManager:
+             .startupManager, .screenshot, .screenOCR, .dockDisplayLock, .menuBarHiding, .windowManager:
             return .tools
         case .notch, .notchCalendar, .notchNotifications, .notchGestures, .notchTimer, .notchAccessories,
              .notchLyrics, .notchQueue, .notchLiveEqualizer, .notchDownloads, .notchWatch:
@@ -122,6 +122,7 @@ extension AppFeature {
         case .notch: return "macbook"
         case .killProcess: return "xmark.octagon"
         case .portManager: return "network"
+        case .startupManager: return "power"
         case .screenshot: return "camera.viewfinder"
         case .screenOCR: return "text.viewfinder"
         case .dockDisplayLock: return "panel-bottom"
@@ -174,7 +175,7 @@ extension AppFeature {
         case .menuBarHiding: return [DefaultsKey.menuBarHidingEnabled]
         case .windowManager: return [DefaultsKey.windowLayoutShortcutsEnabled, DefaultsKey.windowEdgeSnapEnabled]
         case .mixer, .keepAwake, .mediaTools, .cleaner, .maintenanceTasks, .uninstaller, .appUpdates, .killProcess,
-             .portManager, .screenshot, .screenOCR, .monitorCPU, .monitorGPU, .monitorMemory,
+             .portManager, .startupManager, .screenshot, .screenOCR, .monitorCPU, .monitorGPU, .monitorMemory,
              .monitorNetwork, .monitorDisk, .monitorPower, .connectedDevices, .fanControl:
             return []
         }
@@ -247,7 +248,7 @@ extension AppFeature {
         // Reading and repositioning external windows via AXUIElement and passive drag tap.
         case .windowManager: return [.accessibility]
         case .mediaTools, .maintenanceTasks, .monitorCPU, .monitorGPU, .monitorMemory, .monitorNetwork, .monitorDisk,
-             .connectedDevices, .fanControl, .killProcess, .portManager:
+             .connectedDevices, .fanControl, .killProcess, .portManager, .startupManager:
             return []
         }
     }
@@ -307,7 +308,7 @@ extension AppFeature {
              .monitorCPU, .monitorGPU, .monitorMemory, .monitorNetwork, .monitorDisk, .monitorPower,
              .connectedDevices:
             return true
-        case .killProcess, .portManager, .dockDisplayLock, .menuBarHiding, .windowManager, .fanControl:
+        case .killProcess, .portManager, .startupManager, .dockDisplayLock, .menuBarHiding, .windowManager, .fanControl:
             return false
         }
     }

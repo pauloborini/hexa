@@ -7,7 +7,7 @@ scope: decisões de produto do hexa (escopo, comportamento, design do notch, lic
 
 ## Domains
 
-- [escopo-do-app](docs/decisions/escopo-do-app.md) — os módulos do escopo, comportamento sob demanda, menu bar configurável e ocultação de ícones, Homebrew, idiomas, telemetria, primeira execução, módulos novos desligados por padrão, atualização do próprio Hexa na tela Sobre, backup de ajustes e contagem não repetida
+- [escopo-do-app](docs/decisions/escopo-do-app.md) — os módulos do escopo, comportamento sob demanda, menu bar configurável e ocultação de ícones, Homebrew, idiomas, telemetria, primeira execução, módulos novos desligados por padrão, atualização do próprio Hexa na tela Sobre, backup de ajustes, contagem não repetida e gerenciador de inicialização
 - [dynamic-island](docs/decisions/dynamic-island.md) — Controles como interface padrão e não ocultável, escolha do que a ilha fechada mostra, Reproduzindo Agora opt-in, tamanho do notch e barra de atalhos
 - [uninstaller](docs/decisions/uninstaller.md) — seleção de apps e sobras, lote e atalho selecionar tudo
 - [licenca-e-identidade](docs/decisions/licenca-e-identidade.md) — licença GPL, código-fonte público, release no repositório público, identidade própria e design system
@@ -30,7 +30,7 @@ Explicam o app para quem lê o repositório. Em conflito com uma DEC, vale a DEC
 
 ## Valid features
 
-`app-updates`, `monitor`, `uninstaller`, `cleaner`, `maintenance-tasks`, `media-tools`, `dynamic-island`, `mixer`, `keep-awake`, `keyboard-light`, `screen-brightness`, `kill-process`, `port-manager`, `screen-capture`, `dock-display-lock`, `menu-bar-hiding`, `window-manager`
+`app-updates`, `monitor`, `uninstaller`, `cleaner`, `maintenance-tasks`, `media-tools`, `dynamic-island`, `mixer`, `keep-awake`, `keyboard-light`, `screen-brightness`, `kill-process`, `port-manager`, `screen-capture`, `dock-display-lock`, `menu-bar-hiding`, `window-manager`, `startup-manager`
 
 ## By feature
 
@@ -51,3 +51,4 @@ Explicam o app para quem lê o repositório. Em conflito com uma DEC, vale a DEC
 - dock-display-lock → escopo-do-app, licenca-e-identidade, versionamento
 - menu-bar-hiding → escopo-do-app, licenca-e-identidade, versionamento
 - window-manager → escopo-do-app, licenca-e-identidade, versionamento
+- startup-manager → escopo-do-app, licenca-e-identidade, versionamento

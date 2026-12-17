@@ -8,7 +8,7 @@ import Foundation
 /// separados e a luz do teclado viajando com o Brilho.
 ///
 /// O grupo é a unidade que o usuário vê, e cada caso carrega a lista final
-/// COMPLETA dos recursos que ele cobre. A união das 15 listas é exatamente
+/// COMPLETA dos recursos que ele cobre. A união das 17 listas é exatamente
 /// `AppFeature.allCases`: um recurso novo no catálogo do app obriga a uma
 /// decisão explícita sobre a linha que o recebe, em vez de não aparecer em
 /// lugar nenhum.
@@ -25,6 +25,7 @@ enum OnboardingModule: String, CaseIterable {
     case brightness
     case killProcess
     case portManager
+    case startupManager
     case dockDisplayLock
     case menuBarHiding
     case windowManager
@@ -61,6 +62,8 @@ enum OnboardingModule: String, CaseIterable {
             return [.killProcess]
         case .portManager:
             return [.portManager]
+        case .startupManager:
+            return [.startupManager]
         case .dockDisplayLock:
             return [.dockDisplayLock]
         case .menuBarHiding:
@@ -84,7 +87,7 @@ enum OnboardingModule: String, CaseIterable {
         case .monitor:
             return hub.groupMonitor
         case .dynamicIsland, .screenCapture, .appUpdates, .fanControl, .uninstaller, .mediaTools,
-             .mixer, .keepAwake, .brightness, .killProcess, .portManager, .dockDisplayLock, .menuBarHiding,
+             .mixer, .keepAwake, .brightness, .killProcess, .portManager, .startupManager, .dockDisplayLock, .menuBarHiding,
              .windowManager:
             return features[0].hubTitle(s, hub: hub)
         }
@@ -103,7 +106,7 @@ enum OnboardingModule: String, CaseIterable {
         case .screenCapture:
             return hub.onboardingModuleCaptureDescription
         case .appUpdates, .fanControl, .uninstaller, .mediaTools, .mixer, .keepAwake, .brightness,
-             .killProcess, .portManager, .dockDisplayLock, .menuBarHiding, .windowManager:
+             .killProcess, .portManager, .startupManager, .dockDisplayLock, .menuBarHiding, .windowManager:
             return features[0].hubDescription(hub)
         }
     }
