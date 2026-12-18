@@ -9,6 +9,7 @@ struct FeatureWorkspaceView: View {
     @ObservedObject private var state = FeatureWorkspaceState.shared
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var features = FeatureRuntime.shared
+    @ObservedObject private var startupManager = StartupManagerService.shared
     @State private var search = ""
     /// Mesma chave que o `MediaWorkspaceView` observa: a troca no segmento fixo reaplica os efeitos lá.
     @AppStorage(DefaultsKey.mediaLastTool) private var mediaLastTool = MediaTool.videoCompressor.rawValue
@@ -261,8 +262,9 @@ struct FeatureWorkspaceView: View {
                 icon: "arrow.clockwise",
                 label: startupStrings.scanButton,
                 variant: .small,
-                action: { Task { await StartupManagerService.shared.refresh() } }
+                action: { Task { await startupManager.refresh() } }
             )
+            .disabled(!startupManager.canChangeInventory)
             .help(startupStrings.scanButton)
         } else if isDynamicIsland {
             NotchActivationControl()

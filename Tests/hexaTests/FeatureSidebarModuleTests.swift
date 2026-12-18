@@ -25,6 +25,7 @@ final class FeatureSidebarModuleTests: XCTestCase {
         XCTAssertNil(SidebarModule.module(containing: .mediaTools))
         XCTAssertNil(SidebarModule.module(containing: .monitorCPU))
         XCTAssertNil(SidebarModule.module(containing: .notch))
+        XCTAssertNil(SidebarModule.module(containing: .startupManager))
     }
 
     func testModuleGroups() {
@@ -35,7 +36,7 @@ final class FeatureSidebarModuleTests: XCTestCase {
     }
 
     func testMaintenanceMembers() {
-        XCTAssertEqual(SidebarModule.maintenance.members, [.cleaner, .maintenanceTasks, .uninstaller, .appUpdates, .startupManager])
+        XCTAssertEqual(SidebarModule.maintenance.members, [.cleaner, .maintenanceTasks, .uninstaller, .appUpdates])
     }
 
     // MARK: Available members
@@ -82,7 +83,7 @@ final class FeatureSidebarModuleTests: XCTestCase {
 
     func testMaintenanceAvailableMembersFilter() {
         let available = SidebarModule.maintenance.availableMembers { $0 != .uninstaller }
-        XCTAssertEqual(available, [.cleaner, .maintenanceTasks, .appUpdates, .startupManager])
+        XCTAssertEqual(available, [.cleaner, .maintenanceTasks, .appUpdates])
     }
 
     func testMaintenanceDefaultMemberWithRemembered() {

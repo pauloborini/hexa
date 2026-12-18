@@ -7,14 +7,28 @@ import Foundation
 /// Status read from one `launchctl print gui/<uid>/<label>` output.
 /// A nil field means the value was absent or not understood.
 struct StartupPrintStatus: Equatable {
+    var plistPath: String?
     var state: String?
     var pid: Int?
     var lastExitCode: Int?
 
-    init(state: String? = nil, pid: Int? = nil, lastExitCode: Int? = nil) {
+    init(plistPath: String? = nil, state: String? = nil, pid: Int? = nil, lastExitCode: Int? = nil) {
+        self.plistPath = plistPath
         self.state = state
         self.pid = pid
         self.lastExitCode = lastExitCode
+    }
+}
+
+enum StartupJobStatus: Equatable {
+    case loaded(StartupPrintStatus)
+    case absent
+    case unknown
+
+    func isLoaded(from url: URL) -> Bool {
+        guard case .loaded(let details) = self, let path = details.plistPath,
+              path.hasPrefix("/") else { return false }
+        return URL(fileURLWithPath: path).standardizedFileURL == url.standardizedFileURL
     }
 }
 
@@ -40,7 +54,40 @@ enum StartupLaunchctl {
         return ["print", "gui/\(uid)/\(label)"]
     }
 
-    /// Reads `state`, `pid` and `last exit code` from `launchctl print`
+    static func isDisabled(label: String, plistDefault: Bool, in output: String) -> Bool? {
+        let lines = output.split(whereSeparator: \.isNewline).map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }
+        if lines.contains("disabled services = {}") { return plistDefault }
+        guard let start = lines.firstIndex(of: "disabled services = {"),
+              let end = lines[(start + 1)...].firstIndex(of: "}") else { return nil }
+        let key = "\"\(label)\""
+        for entry in lines[(start + 1)..<end] {
+            guard let separator = entry.range(of: "=>"),
+                  entry[..<separator.lowerBound].trimmingCharacters(in: .whitespaces) == key else { continue }
+            switch entry[separator.upperBound...].trimmingCharacters(in: .whitespaces) {
+            case "disabled", "true": return true
+            case "enabled", "false": return false
+            default: return nil
+            }
+        }
+        return plistDefault
+    }
+
+    static func printStatus(exitCode: Int32, output: String, label: String) -> StartupJobStatus {
+        if exitCode == 0 { return .loaded(parsePrintOutput(output)) }
+        // launchd reports a missing service as 113. Require the service-specific
+        // diagnostic as well, since a missing GUI domain is inconclusive.
+        let missingService = "Could not find service \"\(label)\" in domain"
+        if exitCode == 113, output.split(whereSeparator: \.isNewline).contains(where: {
+            $0.trimmingCharacters(in: .whitespaces).hasPrefix(missingService)
+        }) {
+            return .absent
+        }
+        return .unknown
+    }
+
+    /// Reads the plist origin, state, pid and last exit code from `launchctl print`
     /// output. Lines match after trimming whitespace; a non-numeric
     /// pid or exit code leaves that field nil. Never fails: unknown
     /// output yields an all-nil status.
@@ -48,7 +95,10 @@ enum StartupLaunchctl {
         var status = StartupPrintStatus()
         for rawLine in text.components(separatedBy: .newlines) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("state =") {
+            if rawLine.hasPrefix("\tpath = "), status.plistPath == nil {
+                let value = String(rawLine.dropFirst("\tpath = ".count))
+                status.plistPath = value.isEmpty ? nil : value
+            } else if line.hasPrefix("state =") {
                 if status.state == nil {
                     let value = String(line.dropFirst("state =".count))
                         .trimmingCharacters(in: .whitespaces)

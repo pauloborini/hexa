@@ -97,7 +97,8 @@ final class StartupManagerLaunchctlTests: XCTestCase {
 
         XCTAssertEqual(
             StartupLaunchctl.parsePrintOutput(text),
-            StartupPrintStatus(state: "running", pid: 4242, lastExitCode: 0))
+            StartupPrintStatus(plistPath: "/Users/test/Library/LaunchAgents/com.example.agent.plist",
+                               state: "running", pid: 4242, lastExitCode: 0))
     }
 
     func testParsePrintOutputToleratesTabsSpacesAndNonNumericFields() {
@@ -108,10 +109,33 @@ final class StartupManagerLaunchctlTests: XCTestCase {
             StartupPrintStatus(state: "waiting", pid: nil, lastExitCode: 1))
     }
 
-    func testParsePrintOutputReturnsUnknownForEmptyOutput() {
+    func testLaunchctlStatusDistinguishesAbsenceFromUnknownOutput() {
         XCTAssertEqual(
             StartupLaunchctl.parsePrintOutput(""),
             StartupPrintStatus(state: nil, pid: nil, lastExitCode: nil))
+        let label = "com.example.agent"
+        let missing = "Could not find service \"\(label)\" in domain for user gui: 501"
+        XCTAssertEqual(StartupLaunchctl.printStatus(exitCode: 113, output: missing, label: label), .absent)
+        XCTAssertEqual(StartupLaunchctl.printStatus(exitCode: -1, output: missing, label: label), .unknown)
+        XCTAssertEqual(StartupLaunchctl.printStatus(exitCode: 113, output: "", label: label), .unknown)
+
+        let preferences = """
+        disabled services = {
+            "com.example.agent" => disabled
+            "com.example.agent2" => enabled
+            "com.example.legacy" => true
+        }
+        """
+        XCTAssertEqual(StartupLaunchctl.isDisabled(label: label, plistDefault: false, in: preferences), true)
+        XCTAssertEqual(StartupLaunchctl.isDisabled(label: "com.example.agent2", plistDefault: true,
+                                                   in: preferences), false)
+        XCTAssertEqual(StartupLaunchctl.isDisabled(label: "com.example.legacy", plistDefault: false,
+                                                   in: preferences), true)
+        XCTAssertEqual(StartupLaunchctl.isDisabled(label: "com.example.other", plistDefault: true,
+                                                   in: preferences), true)
+        XCTAssertNil(StartupLaunchctl.isDisabled(label: label, plistDefault: true, in: ""))
+        XCTAssertNil(StartupLaunchctl.isDisabled(label: label, plistDefault: false,
+                                                 in: "disabled services = {\n\"\(label)\" => disabled"))
     }
 
     func testParsePrintOutputReturnsUnknownForForeignText() {

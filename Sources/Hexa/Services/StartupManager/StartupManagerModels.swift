@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Vorssaint
 // Copyright (C) 2026 Paulo Borini
 
+import CoreFoundation
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -20,6 +22,24 @@ enum StartupClassification: Equatable {
     case normal, orphan, undecidable, protected
 }
 
+enum StartupExecutablePresence {
+    case present, missing, unknown
+}
+
+enum StartupKeepAlive: Equatable {
+    case disabled, enabled, conditions([String])
+}
+
+enum StartupCalendar: Equatable {
+    case fields([String]), scheduleCount(Int), scheduled
+}
+
+struct StartupPlistIdentity: Equatable {
+    let device: dev_t
+    let inode: ino_t
+    let digest: SHA256.Digest
+}
+
 /// One launchd plist reduced to what the startup manager shows and
 /// decides on: identity, triggers, flags and the executables it points
 /// at. `parseFailed` marks a plist that could not be read at all.
@@ -29,19 +49,18 @@ struct StartupLaunchItem: Equatable {
     let label: String?
     let executables: [String]
     let runAtLoad: Bool
-    let keepAliveSummary: String
+    let keepAlive: StartupKeepAlive
     let startInterval: TimeInterval?
-    let startCalendarSummary: String?
+    let calendar: StartupCalendar?
     let disabledInPlist: Bool
     let isSymlink: Bool
     let isDisabledByHexa: Bool
     let parseFailed: Bool
+    var identity: StartupPlistIdentity?
+    var hasAlternateRoot = false
 }
 
-/// Pure inventory logic for launchd plists: dictionary-to-model parsing
-/// and the orphan classification. Executable extraction and the
-/// protected-label rule are reused from `CleanerSupport` by call, so
-/// both features agree on what "gone" and "protected" mean.
+/// Reads launchd plists and classifies the evidence gathered by the inventory.
 enum StartupInventory {
     /// Builds an already-read plist dictionary into an inventory item.
     /// `parseFailed` is always false here: a dictionary exists, so the
@@ -49,19 +68,22 @@ enum StartupInventory {
     static func model(from plist: [String: Any], plistURL: URL,
                       domain: StartupItemDomain, isSymlink: Bool,
                       isDisabledByHexa: Bool) -> StartupLaunchItem {
-        StartupLaunchItem(
+        let disabled = plist["Disabled"] as? NSNumber
+        let alternateRoot = plist["RootDirectory"]
+        return StartupLaunchItem(
             plistURL: plistURL,
             domain: domain,
             label: plist["Label"] as? String,
-            executables: CleanerSupport.executablePaths(inLaunchPlist: plist),
+            executables: executablePaths(in: plist),
             runAtLoad: boolValue(plist["RunAtLoad"]) ?? false,
-            keepAliveSummary: keepAliveSummary(plist["KeepAlive"]),
+            keepAlive: keepAlive(plist["KeepAlive"]),
             startInterval: timeIntervalValue(plist["StartInterval"]),
-            startCalendarSummary: startCalendarSummary(plist["StartCalendarInterval"]),
-            disabledInPlist: boolValue(plist["Disabled"]) ?? false,
+            calendar: calendar(plist["StartCalendarInterval"]),
+            disabledInPlist: disabled.map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false,
             isSymlink: isSymlink,
             isDisabledByHexa: isDisabledByHexa,
-            parseFailed: false)
+            parseFailed: false,
+            hasAlternateRoot: alternateRoot != nil && (alternateRoot as? String) != "/")
     }
 
     /// Reads one plist file into an inventory item. A file that cannot
@@ -73,33 +95,66 @@ enum StartupInventory {
     static func item(plistURL: URL, domain: StartupItemDomain) -> StartupLaunchItem {
         let symlink = isSymbolicLink(plistURL)
         let disabledByHexa = plistURL.lastPathComponent.hasSuffix(".plist.disabled")
-        guard let plist = NSDictionary(contentsOf: plistURL) as? [String: Any] else {
+        guard let read = readPlist(at: plistURL, followingLink: symlink),
+              let plist = (try? PropertyListSerialization.propertyList(
+                from: read.data, format: nil)) as? [String: Any] else {
             return StartupLaunchItem(
                 plistURL: plistURL,
                 domain: domain,
                 label: nil,
                 executables: [],
                 runAtLoad: false,
-                keepAliveSummary: "never",
+                keepAlive: .disabled,
                 startInterval: nil,
-                startCalendarSummary: nil,
+                calendar: nil,
                 disabledInPlist: false,
                 isSymlink: symlink,
                 isDisabledByHexa: disabledByHexa,
                 parseFailed: true)
         }
-        return model(from: plist, plistURL: plistURL, domain: domain,
-                     isSymlink: symlink, isDisabledByHexa: disabledByHexa)
+        var item = model(from: plist, plistURL: plistURL, domain: domain,
+                         isSymlink: symlink, isDisabledByHexa: disabledByHexa)
+        if domain == .userAgents && !symlink {
+            item.identity = identity(of: read.data, info: read.info)
+        }
+        return item
     }
 
-    /// Classifies one item. Both closures are injected so the caller
-    /// owns the policies: `executableExists` decides what counts as
-    /// present (the caller treats a path under an unmounted volume as
-    /// inconclusive, mirroring the cleaner), and `hasLivingOwner`
-    /// answers whether anything installed still owns the label. The
-    /// owner closure is only consulted when every executable is gone.
+    static func identity(at url: URL) -> StartupPlistIdentity? {
+        guard let read = readPlist(at: url, followingLink: false) else { return nil }
+        var current = stat()
+        guard lstat(url.path, &current) == 0, current.st_mode & S_IFMT == S_IFREG,
+              current.st_dev == read.info.st_dev, current.st_ino == read.info.st_ino else { return nil }
+        return identity(of: read.data, info: read.info)
+    }
+
+    private static func identity(of data: Data, info: stat) -> StartupPlistIdentity {
+        StartupPlistIdentity(device: info.st_dev, inode: info.st_ino, digest: SHA256.hash(data: data))
+    }
+
+    private static func readPlist(at url: URL, followingLink: Bool) -> (data: Data, info: stat)? {
+        let maxBytes = 4 * 1024 * 1024
+        let flags = O_RDONLY | O_NONBLOCK | O_CLOEXEC
+        let descriptor = open(url.path, followingLink ? flags : flags | O_NOFOLLOW)
+        guard descriptor >= 0 else { return nil }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? file.close() }
+        var before = stat()
+        var after = stat()
+        guard fstat(descriptor, &before) == 0, before.st_mode & S_IFMT == S_IFREG,
+              before.st_size <= maxBytes,
+              let data = try? file.read(upToCount: maxBytes + 1),
+              data.count <= maxBytes,
+              fstat(descriptor, &after) == 0,
+              before.st_size == data.count, before.st_size == after.st_size,
+              before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
+              before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec else { return nil }
+        return (data, after)
+    }
+
+    /// The owner is consulted only once every executable is confirmed missing.
     static func classification(for item: StartupLaunchItem,
-                               executableExists: (String) -> Bool,
+                               executablePresence: (String) -> StartupExecutablePresence,
                                hasLivingOwner: (String) -> Bool) -> StartupClassification {
         if item.parseFailed { return .undecidable }
         guard let label = item.label,
@@ -107,12 +162,25 @@ enum StartupInventory {
             return .undecidable
         }
         if CleanerSupport.isProtectedBundleID(label) { return .protected }
-        guard !item.executables.isEmpty else { return .undecidable }
-        if item.executables.contains(where: executableExists) { return .normal }
+        // Paths and symlinks inside a chroot resolve against that root, not the host.
+        guard !item.hasAlternateRoot, !item.executables.isEmpty else { return .undecidable }
+        let presence = item.executables.map(executablePresence)
+        if presence.contains(.unknown) { return .undecidable }
+        if presence.contains(.present) { return .normal }
         return hasLivingOwner(label) ? .normal : .orphan
     }
 
-    // MARK: - Plist value summaries
+    private static func executablePaths(in plist: [String: Any]) -> [String] {
+        if let program = plist["Program"] {
+            guard let path = program as? String, path.hasPrefix("/") else { return [] }
+            return [path]
+        }
+        var seen: Set<String> = []
+        return CleanerSupport.executablePaths(inLaunchPlist: plist)
+            .filter { seen.insert($0).inserted }
+    }
+
+    // MARK: - Plist values
 
     /// launchd booleans reach Swift as `Bool` in literal dictionaries
     /// and as bool NSNumbers in real plists; both spellings count.
@@ -128,30 +196,22 @@ enum StartupInventory {
         return number.doubleValue
     }
 
-    /// `KeepAlive` as launchd accepts it: a boolean, or a dictionary of
-    /// conditions. Absent or false means the job does not stay alive.
-    private static func keepAliveSummary(_ value: Any?) -> String {
-        guard let value else { return "never" }
+    private static func keepAlive(_ value: Any?) -> StartupKeepAlive {
         if let dict = value as? [String: Any] {
-            let keys = dict.keys.sorted()
-            return keys.isEmpty ? "conditional" : keys.joined(separator: ",")
+            return .conditions(dict.keys.sorted())
         }
-        return boolValue(value) == true ? "always" : "never"
+        return boolValue(value) == true ? .enabled : .disabled
     }
 
-    /// `StartCalendarInterval` as a short schedule summary: one
-    /// dictionary joins its sorted keys, an array counts its schedules,
-    /// and any other present value is simply scheduled.
-    private static func startCalendarSummary(_ value: Any?) -> String? {
+    private static func calendar(_ value: Any?) -> StartupCalendar? {
         guard let value else { return nil }
         if let dict = value as? [String: Any] {
-            let keys = dict.keys.sorted()
-            return keys.isEmpty ? "scheduled" : keys.joined(separator: ",")
+            return dict.isEmpty ? .scheduled : .fields(dict.keys.sorted())
         }
-        if let schedules = value as? [Any] {
-            return "\(schedules.count) schedules"
+        if let schedules = value as? [[String: Any]] {
+            return .scheduleCount(schedules.count)
         }
-        return "scheduled"
+        return .scheduled
     }
 
     /// Whether the entry itself is a symlink, per lstat: a dangling

@@ -24,9 +24,9 @@ final class StartupManagerInventoryTests: XCTestCase {
             label: label,
             executables: executables,
             runAtLoad: false,
-            keepAliveSummary: "never",
+            keepAlive: .disabled,
             startInterval: nil,
-            startCalendarSummary: nil,
+            calendar: nil,
             disabledInPlist: false,
             isSymlink: false,
             isDisabledByHexa: false,
@@ -41,6 +41,7 @@ final class StartupManagerInventoryTests: XCTestCase {
         let plist: [String: Any] = [
             "Label": "com.example.helper",
             "Program": "/opt/example/bin/helper",
+            "ProgramArguments": ["/usr/bin/true", "--example"],
             "RunAtLoad": true,
             "KeepAlive": true,
             "StartInterval": 60,
@@ -55,7 +56,7 @@ final class StartupManagerInventoryTests: XCTestCase {
         XCTAssertEqual(item.domain, .userAgents)
         XCTAssertEqual(item.executables, ["/opt/example/bin/helper"])
         XCTAssertTrue(item.runAtLoad)
-        XCTAssertEqual(item.keepAliveSummary, "always")
+        XCTAssertEqual(item.keepAlive, .enabled)
         XCTAssertEqual(item.startInterval, TimeInterval(60))
         XCTAssertTrue(item.disabledInPlist)
         XCTAssertTrue(item.isSymlink)
@@ -77,9 +78,9 @@ final class StartupManagerInventoryTests: XCTestCase {
 
         XCTAssertEqual(item.domain, .systemAgents)
         XCTAssertFalse(item.runAtLoad)
-        XCTAssertEqual(item.keepAliveSummary, "never")
+        XCTAssertEqual(item.keepAlive, .disabled)
         XCTAssertNil(item.startInterval)
-        XCTAssertNil(item.startCalendarSummary)
+        XCTAssertNil(item.calendar)
         XCTAssertFalse(item.disabledInPlist)
         XCTAssertFalse(item.parseFailed)
     }
@@ -90,15 +91,15 @@ final class StartupManagerInventoryTests: XCTestCase {
         let off: [String: Any] = ["Label": "com.example.helper", "KeepAlive": false]
         XCTAssertEqual(
             StartupInventory.model(from: off, plistURL: plistURL, domain: .userAgents,
-                                   isSymlink: false, isDisabledByHexa: false).keepAliveSummary,
-            "never")
+                                   isSymlink: false, isDisabledByHexa: false).keepAlive,
+            .disabled)
 
         let on: [String: Any] = ["Label": "com.example.helper",
                                  "KeepAlive": NSNumber(value: true)]
         XCTAssertEqual(
             StartupInventory.model(from: on, plistURL: plistURL, domain: .userAgents,
-                                   isSymlink: false, isDisabledByHexa: false).keepAliveSummary,
-            "always")
+                                   isSymlink: false, isDisabledByHexa: false).keepAlive,
+            .enabled)
     }
 
     /// A KeepAlive dictionary summarizes as its sorted condition keys.
@@ -112,7 +113,7 @@ final class StartupManagerInventoryTests: XCTestCase {
             from: plist, plistURL: plistURL, domain: .userAgents,
             isSymlink: false, isDisabledByHexa: false)
 
-        XCTAssertEqual(item.keepAliveSummary, "NetworkState,SuccessfulExit")
+        XCTAssertEqual(item.keepAlive, .conditions(["NetworkState", "SuccessfulExit"]))
     }
 
     /// StartInterval arrives as an NSNumber in real plists.
@@ -134,18 +135,18 @@ final class StartupManagerInventoryTests: XCTestCase {
     /// simply "scheduled".
     func testModelStartCalendarIntervalSummaries() {
         let url = plistURL
-        func summary(_ value: Any) -> String? {
+        func summary(_ value: Any) -> StartupCalendar? {
             let plist: [String: Any] = ["Label": "com.example.helper",
                                         "StartCalendarInterval": value]
             return StartupInventory.model(
                 from: plist, plistURL: url, domain: .userAgents,
-                isSymlink: false, isDisabledByHexa: false).startCalendarSummary
+                isSymlink: false, isDisabledByHexa: false).calendar
         }
 
-        XCTAssertEqual(summary(["Minute": 0, "Hour": 3]), "Hour,Minute")
-        XCTAssertEqual(summary([["Hour": 3], ["Hour": 9]]), "2 schedules")
-        XCTAssertEqual(summary([["Hour": 3]]), "1 schedules")
-        XCTAssertEqual(summary("daily"), "scheduled")
+        XCTAssertEqual(summary(["Minute": 0, "Hour": 3]), .fields(["Hour", "Minute"]))
+        XCTAssertEqual(summary([["Hour": 3], ["Hour": 9]]), .scheduleCount(2))
+        XCTAssertEqual(summary([["Hour": 3]]), .scheduleCount(1))
+        XCTAssertEqual(summary("daily"), .scheduled)
     }
 
     // MARK: - Classification
@@ -159,7 +160,7 @@ final class StartupManagerInventoryTests: XCTestCase {
 
         let result = StartupInventory.classification(
             for: item,
-            executableExists: { _ in false },
+            executablePresence: { _ in .missing },
             hasLivingOwner: { label in
                 ownerLabel = label
                 return false
@@ -173,7 +174,7 @@ final class StartupManagerInventoryTests: XCTestCase {
     func testClassificationLivingOwnerIsNormal() {
         let result = StartupInventory.classification(
             for: makeItem(),
-            executableExists: { _ in false },
+            executablePresence: { _ in .missing },
             hasLivingOwner: { _ in true })
 
         XCTAssertEqual(result, .normal)
@@ -188,7 +189,7 @@ final class StartupManagerInventoryTests: XCTestCase {
 
         let result = StartupInventory.classification(
             for: item,
-            executableExists: { $0 == "/opt/example/bin/helper" },
+            executablePresence: { $0 == "/opt/example/bin/helper" ? .present : .missing },
             hasLivingOwner: { _ in
                 ownerAsked = true
                 return false
@@ -198,27 +199,35 @@ final class StartupManagerInventoryTests: XCTestCase {
         XCTAssertFalse(ownerAsked)
     }
 
-    /// The /Volumes/ rule belongs to the caller's existence closure: a
-    /// path the caller counts as inconclusive-present stays normal.
-    func testClassificationDelegatesVolumeRuleToExecutableExists() {
+    /// An unavailable volume leaves executable presence inconclusive.
+    func testClassificationUnavailableVolumeIsUndecidable() {
         let item = makeItem(executables: ["/Volumes/External/bin/helper"])
 
         let result = StartupInventory.classification(
             for: item,
-            executableExists: { $0.hasPrefix("/Volumes/") },
-            hasLivingOwner: { _ in false })
-
-        XCTAssertEqual(result, .normal)
-    }
-
-    /// No executables at all: nothing to check, so undecidable.
-    func testClassificationEmptyExecutablesIsUndecidable() {
-        let result = StartupInventory.classification(
-            for: makeItem(executables: []),
-            executableExists: { _ in false },
+            executablePresence: { $0.hasPrefix("/Volumes/") ? .unknown : .missing },
             hasLivingOwner: { _ in false })
 
         XCTAssertEqual(result, .undecidable)
+    }
+
+    /// Missing or non-host executable evidence is inconclusive.
+    func testClassificationWithoutHostExecutableEvidenceIsUndecidable() {
+        let result = StartupInventory.classification(
+            for: makeItem(executables: []),
+            executablePresence: { _ in .missing },
+            hasLivingOwner: { _ in false })
+
+        XCTAssertEqual(result, .undecidable)
+
+        let item = StartupInventory.model(
+            from: ["Label": "com.example.worker", "Program": "/bin/worker", "RootDirectory": "/opt/example/root"],
+            plistURL: plistURL, domain: .systemDaemons, isSymlink: false, isDisabledByHexa: false)
+        XCTAssertEqual(item.executables, ["/bin/worker"])
+        XCTAssertEqual(StartupInventory.classification(for: item, executablePresence: { _ in
+            XCTFail("O caminho no host não prova a presença dentro de RootDirectory.")
+            return .missing
+        }, hasLivingOwner: { _ in false }), .undecidable)
     }
 
     /// A missing or empty label cannot be classified at all.
@@ -227,7 +236,7 @@ final class StartupManagerInventoryTests: XCTestCase {
         for label in labels {
             let result = StartupInventory.classification(
                 for: makeItem(label: label),
-                executableExists: { _ in false },
+                executablePresence: { _ in .missing },
                 hasLivingOwner: { _ in false })
             XCTAssertEqual(result, .undecidable)
         }
@@ -238,13 +247,13 @@ final class StartupManagerInventoryTests: XCTestCase {
     func testClassificationProtectedLabelIsProtected() {
         let gone = StartupInventory.classification(
             for: makeItem(label: "com.apple.example", executables: ["/opt/x/bin/y"]),
-            executableExists: { _ in false },
+            executablePresence: { _ in .missing },
             hasLivingOwner: { _ in false })
         XCTAssertEqual(gone, .protected)
 
         let noExecutables = StartupInventory.classification(
             for: makeItem(label: "com.apple.example", executables: []),
-            executableExists: { _ in false },
+            executablePresence: { _ in .missing },
             hasLivingOwner: { _ in false })
         XCTAssertEqual(noExecutables, .protected)
     }
@@ -253,7 +262,7 @@ final class StartupManagerInventoryTests: XCTestCase {
     func testClassificationParseFailedIsUndecidable() {
         let result = StartupInventory.classification(
             for: makeItem(label: "com.apple.example", parseFailed: true),
-            executableExists: { _ in false },
+            executablePresence: { _ in .missing },
             hasLivingOwner: { _ in false })
 
         XCTAssertEqual(result, .undecidable)

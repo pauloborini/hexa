@@ -93,7 +93,7 @@ struct StartupManagerView: View {
                 }
                 .buttonStyle(HexaActionButtonStyle())
                 .controlSize(.small)
-                .disabled(service.phase == .scanning)
+                .disabled(!service.canChangeInventory)
                 .fixedSize(horizontal: true, vertical: false)
             }
         }
@@ -106,7 +106,7 @@ struct StartupManagerView: View {
     /// are old, instead of blanking a list the user is still reading.
     private var staleNoteBar: some View {
         HStack(spacing: HexaTheme.Spacing.s) {
-            HexaStatusNote(message: strings.staleNote,
+            HexaStatusNote(message: [unavailableRootsNote, strings.staleNote].compactMap { $0 }.joined(separator: "\n"),
                            icon: "exclamationmark.triangle", tone: .neutral)
             Spacer(minLength: HexaTheme.Spacing.s)
             Button(strings.retryLoad) {
@@ -120,10 +120,17 @@ struct StartupManagerView: View {
         .padding(.vertical, HexaTheme.Spacing.s)
     }
 
+    private var unavailableRootsNote: String? {
+        guard !service.unavailableRoots.isEmpty else { return nil }
+        return String(format: strings.unavailableRootsFormat, service.unavailableRoots.joined(separator: ", "))
+    }
+
     /// The service clears `lastActionError` when the next action starts,
     /// so this note goes away on its own after the next attempt.
     private var actionErrorNote: some View {
-        HexaStatusNote(message: strings.actionFailedTitle + ". " + strings.actionFailedMessage,
+        let message = service.lastActionError == .incompleteTransition
+            ? strings.incompleteTransitionMessage : strings.actionFailedMessage
+        return HexaStatusNote(message: strings.actionFailedTitle + ". " + message,
                        icon: "exclamationmark.triangle", tone: .warning)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, HexaTheme.Spacing.l)
@@ -152,9 +159,9 @@ struct StartupManagerView: View {
             }
         } else if service.filteredEntries.isEmpty {
             if trimmedQuery.isEmpty {
-                noResultsState(showClearSearch: false)
+                emptyScopeState
             } else {
-                noResultsState(showClearSearch: true)
+                noResultsState()
             }
         } else {
             list
@@ -178,7 +185,7 @@ struct StartupManagerView: View {
         .padding(.horizontal, HexaTheme.Spacing.l)
     }
 
-    private func noResultsState(showClearSearch: Bool) -> some View {
+    private func noResultsState() -> some View {
         VStack(spacing: HexaTheme.Spacing.s) {
             HexaIcons.image("magnifyingglass", size: 25).foregroundStyle(HexaTheme.fgTertiary)
             Text(strings.noResultsTitle)
@@ -186,11 +193,22 @@ struct StartupManagerView: View {
             Text(strings.noResultsMessage)
                 .font(.hexa(.label)).foregroundStyle(HexaTheme.fgTertiary)
                 .multilineTextAlignment(.center)
-            if showClearSearch {
-                Button(strings.clearSearch) { service.query = "" }
-                    .buttonStyle(HexaActionButtonStyle())
-                    .controlSize(.small)
-            }
+            Button(strings.clearSearch) { service.query = "" }
+                .buttonStyle(HexaActionButtonStyle())
+                .controlSize(.small)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, HexaTheme.Spacing.l)
+    }
+
+    private var emptyScopeState: some View {
+        VStack(spacing: HexaTheme.Spacing.s) {
+            HexaIcons.image("magnifyingglass", size: 25).foregroundStyle(HexaTheme.fgTertiary)
+            Text(strings.emptyScopeTitle)
+                .font(.hexa(.body)).foregroundStyle(HexaTheme.fgSecondary)
+            Text(strings.emptyScopeMessage)
+                .font(.hexa(.label)).foregroundStyle(HexaTheme.fgTertiary)
+                .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, HexaTheme.Spacing.l)
@@ -202,7 +220,7 @@ struct StartupManagerView: View {
                 .foregroundStyle(HexaTheme.fgTertiary)
             Text(strings.loadFailedTitle)
                 .font(.hexa(.body)).foregroundStyle(HexaTheme.fgSecondary)
-            HexaStatusNote(message: strings.loadFailedMessage, icon: nil, tone: .neutral)
+            HexaStatusNote(message: unavailableRootsNote ?? strings.loadFailedMessage, icon: nil, tone: .neutral)
                 .multilineTextAlignment(.center)
             Button(strings.retryLoad) {
                 Task { await service.refresh() }
@@ -230,7 +248,7 @@ struct StartupManagerView: View {
 
     @ViewBuilder
     private func entryRow(_ entry: StartupEntry) -> some View {
-        let isActing = service.actingIDs.contains(entry.id)
+        let isActing = service.actingID == entry.id
         VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
             HStack(alignment: .top, spacing: HexaTheme.Spacing.s) {
                 VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
@@ -265,6 +283,10 @@ struct StartupManagerView: View {
                     .truncationMode(.middle)
             } content: {
                 detail(for: entry)
+                    .task(id: service.completedScans) {
+                        guard entry.item.domain == .userAgents else { return }
+                        await service.refreshStatus(for: entry.id)
+                    }
             }
         }
         .padding(.vertical, HexaTheme.Spacing.s)
@@ -279,9 +301,6 @@ struct StartupManagerView: View {
                     expandedIDs.insert(entry.id)
                 } else {
                     expandedIDs.remove(entry.id)
-                }
-                if newValue, entry.item.domain == .userAgents {
-                    Task { await service.refreshStatus(for: entry.id) }
                 }
             })
     }
@@ -314,10 +333,12 @@ struct StartupManagerView: View {
                 Button(strings.disableButton) {
                     pendingAction = .disable(entry)
                 }
+                .disabled(!service.canChangeInventory)
             } else if canRestore(entry) {
                 Button(strings.restoreButton) {
                     pendingAction = .restore(entry)
                 }
+                .disabled(!service.canChangeInventory)
             }
             Button(strings.revealInFinder) {
                 NSWorkspace.shared.activateFileViewerSelecting([entry.item.plistURL])
@@ -332,19 +353,12 @@ struct StartupManagerView: View {
     /// Write actions exist only in the user's own domain: system items
     /// are listed read-only and never gain a disable or restore button.
     private func canDisable(_ entry: StartupEntry) -> Bool {
-        entry.item.domain == .userAgents
-            && !entry.item.isDisabledByHexa
-            && !entry.item.parseFailed
-            && !entry.item.isSymlink
-            && entry.classification != .protected
+        entry.item.identity != nil && StartupPlanner.disablePlan(
+            for: entry.item, classification: entry.classification, uid: getuid()) != nil
     }
 
     private func canRestore(_ entry: StartupEntry) -> Bool {
-        entry.item.domain == .userAgents
-            && entry.item.isDisabledByHexa
-            && !entry.item.isSymlink
-            && !entry.item.parseFailed
-            && entry.classification != .protected
+        entry.item.identity != nil && StartupPlanner.restorePlan(for: entry.item) != nil
     }
 
     // MARK: Detail
@@ -364,9 +378,9 @@ struct StartupManagerView: View {
             }
             HexaKeyValueRow(label: strings.detailRunAtLoad,
                             value: item.runAtLoad ? strings.valueYes : strings.valueNo)
-            HexaKeyValueRow(label: strings.detailKeepAlive, value: item.keepAliveSummary)
-            if let startCalendarSummary = item.startCalendarSummary {
-                HexaKeyValueRow(label: strings.detailStartCalendar, value: startCalendarSummary)
+            HexaKeyValueRow(label: strings.detailKeepAlive, value: keepAliveText(item.keepAlive))
+            if let calendar = item.calendar {
+                HexaKeyValueRow(label: strings.detailStartCalendar, value: calendarText(calendar))
             }
             if let startInterval = item.startInterval {
                 HexaKeyValueRow(label: strings.detailStartInterval,
@@ -376,17 +390,42 @@ struct StartupManagerView: View {
                 HexaKeyValueRow(label: strings.tagDisabled, value: nil)
             }
             if item.domain == .userAgents {
-                HexaKeyValueRow(label: statusText(for: entry),
-                                value: entry.printStatus?.lastExitCode.map {
-                                    String(format: strings.lastExitCodeFormat, $0)
-                                })
+                let (label, code) = statusText(for: entry.jobStatus)
+                HexaKeyValueRow(label: label, value: code.map { String(format: strings.lastExitCodeFormat, $0) })
             }
         }
     }
 
-    private func statusText(for entry: StartupEntry) -> String {
-        guard let state = entry.printStatus?.state else { return strings.statusUnknown }
-        return state == "running" ? strings.statusRunning : strings.statusNotRunning
+    private func keepAliveText(_ keepAlive: StartupKeepAlive) -> String {
+        switch keepAlive {
+        case .disabled: return strings.valueNo
+        case .enabled: return strings.valueYes
+        case .conditions(let fields):
+            return fields.isEmpty ? strings.keepAliveConditional : fields.joined(separator: ", ")
+        }
+    }
+
+    private func calendarText(_ calendar: StartupCalendar) -> String {
+        switch calendar {
+        case .fields(let fields): return fields.joined(separator: ", ")
+        case .scheduleCount(let count): return String(format: strings.scheduleCountFormat, count)
+        case .scheduled: return strings.calendarScheduled
+        }
+    }
+
+    private func statusText(for status: StartupJobStatus?) -> (String, Int?) {
+        switch status {
+        case .loaded(let details):
+            let label: String
+            switch details.state {
+            case "running": label = strings.statusRunning
+            case "waiting", "not running", "spawn scheduled": label = strings.statusNotRunning
+            default: label = strings.statusLoaded
+            }
+            return (label, details.lastExitCode)
+        case .absent: return (strings.statusNotLoaded, nil)
+        case .unknown, nil: return (strings.statusUnknown, nil)
+        }
     }
 
     // MARK: Footer
@@ -395,10 +434,9 @@ struct StartupManagerView: View {
         HStack(alignment: .top, spacing: HexaTheme.Spacing.s) {
             HexaStatusNote(message: strings.nativeLoginItemsNote, icon: nil, tone: .neutral)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button(strings.openNativeLoginItems) {
+            HexaAccessButton(icon: "gearshape", title: strings.openNativeLoginItems) {
                 SMAppService.openSystemSettingsLoginItems()
             }
-            .buttonStyle(HexaActionButtonStyle())
             .controlSize(.small)
             .fixedSize(horizontal: true, vertical: false)
         }
@@ -433,9 +471,9 @@ struct StartupManagerView: View {
     private func perform(_ action: PendingAction) {
         switch action {
         case let .disable(entry):
-            Task { await service.disable(entryID: entry.id) }
+            Task { await service.apply(.disable, to: entry) }
         case let .restore(entry):
-            Task { await service.restore(entryID: entry.id) }
+            Task { await service.apply(.restore, to: entry) }
         }
     }
 

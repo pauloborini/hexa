@@ -72,7 +72,9 @@ enum StartupPlanner {
               !item.isSymlink,
               !item.parseFailed,
               item.isDisabledByHexa,
-              item.label.map { !CleanerSupport.isProtectedBundleID($0) } ?? true,
+              let label = item.label,
+              UninstallerSupport.isSafeLaunchLabel(label),
+              !CleanerSupport.isProtectedBundleID(label),
               let name = directChildName(
                 path: item.plistURL.path, userAgentsRoot: userAgentsRoot),
               name.hasSuffix(".plist.disabled"),

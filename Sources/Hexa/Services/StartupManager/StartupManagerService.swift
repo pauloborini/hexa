@@ -16,13 +16,17 @@ enum StartupManagerPhase: Equatable {
 
 enum StartupActionError: Equatable, Error {
     case notPlanned, destinationExists, identityChanged,
-         printVerificationFailed, renameFailed, bootstrapFailed
+         printVerificationFailed, renameFailed, bootstrapFailed, incompleteTransition
+}
+
+enum StartupAction {
+    case disable, restore
 }
 
 struct StartupEntry: Identifiable {
     let item: StartupLaunchItem
     let classification: StartupClassification
-    var printStatus: StartupPrintStatus?
+    var jobStatus: StartupJobStatus?
 
     var id: String { item.plistURL.path }
 }
@@ -38,21 +42,22 @@ final class StartupManagerService: ObservableObject {
 
     @Published private(set) var phase: StartupManagerPhase = .idle
     @Published private(set) var entries: [StartupEntry] = []
-    @Published private(set) var actingIDs: Set<String> = []
+    @Published private(set) var unavailableRoots: [String] = []
+    @Published private(set) var completedScans = 0
+    @Published private(set) var actingID: String?
     @Published var query = ""
     @Published var scopeFilter: StartupScopeFilter = .all
     @Published private(set) var lastActionError: StartupActionError?
 
-    /// Injectable launchctl runner, so a future test can record the
-    /// arguments instead of touching the real domain. The default runs
-    /// `/bin/launchctl` through `BoundedProcessRunner` with a 5 second
-    /// bound and decodes the output lossily.
+    /// Injectable runner with a five-second bound in production.
     var launchctlRunner: ([String]) -> (status: Int32, output: String) = { arguments in
         let result = BoundedProcessRunner.run("/bin/launchctl", arguments,
                                               timeout: 5,
                                               maxOutputBytes: 4 * 1024 * 1024)
         return (result.status, String(decoding: result.output, as: UTF8.self))
     }
+
+    private var inventoryRevision = 0
 
     var filteredEntries: [StartupEntry] {
         let scoped = entries.filter { entry in
@@ -86,63 +91,102 @@ final class StartupManagerService: ObservableObject {
         entries.count(where: { $0.classification == .orphan })
     }
 
-    // MARK: - Refresh generation guard
-
-    private let generationLock = NSLock()
-    private var refreshGeneration = 0
-
-    private func nextRefreshGeneration() -> Int {
-        generationLock.lock()
-        defer { generationLock.unlock() }
-        refreshGeneration += 1
-        return refreshGeneration
-    }
-
-    private func isCurrentRefreshGeneration(_ generation: Int) -> Bool {
-        generationLock.lock()
-        defer { generationLock.unlock() }
-        return generation == refreshGeneration
+    var canChangeInventory: Bool {
+        phase != .scanning && actingID == nil
     }
 
     // MARK: - Refresh
 
-    /// Enumerates the three launchd roots on demand and publishes the
-    /// new snapshot on the main thread, unless a newer refresh has
-    /// superseded this one. A missing root reads as an empty root; only
-    /// a user root that exists but cannot be enumerated fails the load.
+    /// Inventory reads and writes are mutually exclusive until publication.
+    @MainActor
     func refresh() async {
-        let generation = nextRefreshGeneration()
-        await MainActor.run { phase = .scanning }
+        guard canChangeInventory else { return }
+        inventoryRevision += 1
+        phase = .scanning
         let result = await Task.detached(priority: .userInitiated) {
             Self.scanInventory()
         }.value
-        await MainActor.run {
-            guard isCurrentRefreshGeneration(generation) else { return }
-            if result.userRootFailed {
-                phase = .failed
-            } else {
-                entries = result.entries
-                phase = .loaded
+        unavailableRoots = result.unavailableRoots
+        if result.unavailableRoots.isEmpty {
+            entries = result.entries
+            phase = .loaded
+        } else {
+            phase = .failed
+        }
+        completedScans += 1
+    }
+
+    private static func scanInventory() -> (entries: [StartupEntry], unavailableRoots: [String]) {
+        let fm = FileManager.default
+        let roots: [(path: String, domain: StartupItemDomain)] = [
+            ("~/Library/LaunchAgents", .userAgents),
+            ("/Library/LaunchAgents", .systemAgents),
+            ("/Library/LaunchDaemons", .systemDaemons),
+        ]
+        var items: [StartupLaunchItem] = []
+        var unavailable: [String] = []
+        for root in roots {
+            let url = URL(fileURLWithPath: (root.path as NSString).expandingTildeInPath)
+            let children: [URL]
+            do {
+                children = try fm.contentsOfDirectory(at: url,
+                                                       includingPropertiesForKeys: nil)
+            } catch let error as NSError
+                where error.domain == NSCocoaErrorDomain &&
+                    (error.code == NSFileReadNoSuchFileError || error.code == NSFileNoSuchFileError) {
+                continue
+            } catch {
+                unavailable.append(root.path)
+                continue
             }
+            for url in children {
+                let name = url.lastPathComponent
+                guard name.hasSuffix(".plist") || name.hasSuffix(".plist.disabled"),
+                      !isDirectory(url) else { continue }
+                items.append(StartupInventory.item(plistURL: url, domain: root.domain))
+            }
+        }
+        guard unavailable.isEmpty else { return ([], unavailable) }
+        return (sorted(classify(items)), [])
+    }
+
+    private static func classify(_ items: [StartupLaunchItem]) -> [StartupEntry] {
+        var ownership: CleanerSupport.OwnershipIndex?
+        var registrations: [String: Bool] = [:]
+        var mountedVolumes: Set<String>?
+        return items.map { item in
+            let classification = StartupInventory.classification(for: item, executablePresence: { path in
+                var info = stat()
+                if stat(path, &info) == 0 { return .present }
+                guard errno == ENOENT || errno == ENOTDIR else { return .unknown }
+                if path.hasPrefix("/Volumes/"),
+                   let volume = path.split(separator: "/").dropFirst().first {
+                    if mountedVolumes == nil {
+                        mountedVolumes = Set((FileManager.default.mountedVolumeURLs(
+                            includingResourceValuesForKeys: nil, options: []) ?? []).map(\.path))
+                    }
+                    guard mountedVolumes?.contains("/Volumes/\(volume)") == true else { return .unknown }
+                }
+                return .missing
+            }, hasLivingOwner: { label in
+                if ownership == nil {
+                    ownership = CleanerSupport.OwnershipIndex(installed: Set(
+                        InstalledApps.installedBundleApplications(excluding: [])
+                            .compactMap { $0.bundleID?.lowercased() }))
+                }
+                if ownership?.isOwned(label) == true || ownership?.sharesVendorNamespace(label) == true {
+                    return true
+                }
+                if let registered = registrations[label] { return registered }
+                let registered = NSWorkspace.shared.urlForApplication(withBundleIdentifier: label) != nil
+                registrations[label] = registered
+                return registered
+            })
+            return StartupEntry(item: item, classification: classification)
         }
     }
 
-    private static func scanInventory() -> (entries: [StartupEntry], userRootFailed: Bool) {
-        let fm = FileManager.default
-        let roots: [(url: URL, domain: StartupItemDomain)] = [
-            (URL(fileURLWithPath: NSHomeDirectory() + "/Library/LaunchAgents"), .userAgents),
-            (URL(fileURLWithPath: "/Library/LaunchAgents"), .systemAgents),
-            (URL(fileURLWithPath: "/Library/LaunchDaemons"), .systemDaemons),
-        ]
-        let installedIDs = Set(InstalledApps.installedBundleApplications(excluding: [])
-            .compactMap(\.bundleID)
-            .map { $0.lowercased() })
-        let ownership = CleanerSupport.OwnershipIndex(installed: installedIDs)
-        var registrations: [String: Bool] = [:]
-        let executableExists: (String) -> Bool = {
-            $0.hasPrefix("/Volumes/") || fm.fileExists(atPath: $0)
-        }
-
+    private static func sorted(_ entries: [StartupEntry]) -> [StartupEntry] {
         func domainRank(_ domain: StartupItemDomain) -> Int {
             switch domain {
             case .userAgents: return 0
@@ -150,41 +194,7 @@ final class StartupManagerService: ObservableObject {
             case .systemDaemons: return 2
             }
         }
-
-        var collected: [StartupEntry] = []
-        var userRootFailed = false
-        for root in roots {
-            guard fm.fileExists(atPath: root.url.path) else { continue }
-            let children: [URL]
-            do {
-                children = try fm.contentsOfDirectory(at: root.url,
-                                                       includingPropertiesForKeys: nil)
-            } catch {
-                if root.domain == .userAgents { userRootFailed = true }
-                continue
-            }
-            for url in children {
-                let name = url.lastPathComponent
-                guard name.hasSuffix(".plist") || name.hasSuffix(".plist.disabled"),
-                      !isDirectory(url) else { continue }
-                let item = StartupInventory.item(plistURL: url, domain: root.domain)
-                let classification = StartupInventory.classification(
-                    for: item, executableExists: executableExists) { label in
-                    if ownership.isOwned(label) || ownership.sharesVendorNamespace(label) {
-                        return true
-                    }
-                    if let registered = registrations[label] { return registered }
-                    let registered = NSWorkspace.shared
-                        .urlForApplication(withBundleIdentifier: label) != nil
-                    registrations[label] = registered
-                    return registered
-                }
-                collected.append(StartupEntry(item: item,
-                                              classification: classification,
-                                              printStatus: nil))
-            }
-        }
-        collected.sort {
+        return entries.sorted {
             let rankA = domainRank($0.item.domain)
             let rankB = domainRank($1.item.domain)
             if rankA != rankB { return rankA < rankB }
@@ -193,185 +203,248 @@ final class StartupManagerService: ObservableObject {
             if nameA != nameB { return nameA < nameB }
             return $0.item.plistURL.path < $1.item.plistURL.path
         }
-        return (collected, userRootFailed)
     }
 
-    // MARK: - Print status
+    // MARK: - Job status
 
-    /// Asks launchd once for the loaded state of one user item. A
-    /// non-user item or an unsafe label is a no-op; a failed `print`
-    /// leaves an empty (unknown) status instead of a stale answer.
+    @MainActor
     func refreshStatus(for entryID: String) async {
-        let snapshot: StartupEntry? = await MainActor.run {
-            entries.first(where: { $0.id == entryID })
-        }
-        guard let snapshot,
-              snapshot.item.domain == .userAgents,
-              let label = snapshot.item.label,
-              let printArguments = StartupLaunchctl.printArguments(
-                label: label, uid: getuid()) else { return }
+        guard phase != .scanning, actingID != entryID,
+              let item = entries.first(where: { $0.id == entryID })?.item,
+              item.domain == .userAgents, let label = item.label else { return }
         let runner = launchctlRunner
-        let result = await Task.detached(priority: .userInitiated) {
-            runner(printArguments)
+        let revision = inventoryRevision
+        let status = await Task.detached(priority: .userInitiated) {
+            Self.inspect(label: label, runner: runner)
         }.value
-        let status = result.status == 0
-            ? StartupLaunchctl.parsePrintOutput(result.output)
-            : StartupPrintStatus()
-        await MainActor.run {
-            guard let index = entries.firstIndex(where: { $0.id == entryID }) else { return }
-            entries[index].printStatus = status
+        guard !Task.isCancelled, revision == inventoryRevision, actingID != entryID,
+              let index = entries.firstIndex(where: { $0.item == item }) else { return }
+        entries[index].jobStatus = Self.status(status, for: item)
+    }
+
+    private typealias LaunchctlRunner = ([String]) -> (status: Int32, output: String)
+
+    private static func inspect(label: String, runner: LaunchctlRunner) -> StartupJobStatus {
+        guard let arguments = StartupLaunchctl.printArguments(label: label, uid: getuid()) else {
+            return .unknown
         }
+        let result = runner(arguments)
+        return StartupLaunchctl.printStatus(exitCode: result.status, output: result.output, label: label)
+    }
+
+    private static func status(_ observed: StartupJobStatus, for item: StartupLaunchItem) -> StartupJobStatus {
+        if case .loaded = observed, !observed.isLoaded(from: item.plistURL) { return .unknown }
+        return observed
     }
 
     // MARK: - Disable / restore
 
-    /// Boots the job out of the user domain, proves with `print` that
-    /// launchd no longer reports it, revalidates the plist identity and
-    /// only then renames it to `<name>.plist.disabled`. The entry is
-    /// replaced by the item re-read from the disabled URL.
-    func disable(entryID: String) async {
-        await MainActor.run {
-            lastActionError = nil
-            actingIDs.insert(entryID)
-        }
-        let snapshot: StartupEntry? = await MainActor.run {
-            entries.first(where: { $0.id == entryID })
-        }
-        guard let snapshot,
-              let plan = StartupPlanner.disablePlan(for: snapshot.item,
-                                                    classification: snapshot.classification,
-                                                    uid: getuid()) else {
-            await concludeAction(entryID: entryID, error: .notPlanned)
+    @MainActor
+    func apply(_ action: StartupAction, to confirmed: StartupEntry) async {
+        guard canChangeInventory else { return }
+        guard entries.contains(where: { $0.item == confirmed.item }),
+              let identity = confirmed.item.identity, let label = confirmed.item.label else {
+            lastActionError = .identityChanged
             return
         }
+        let source = confirmed.item.plistURL
+        let destination: URL
+        let operation: (() -> StartupJobStatus) -> StartupActionError?
         let runner = launchctlRunner
-        let label = snapshot.item.label
-        let outcome = await Task.detached(priority: .userInitiated) {
-            Self.performDisable(plan: plan, label: label, runner: runner)
-        }.value
-        switch outcome {
-        case .success(let newItem):
-            await MainActor.run {
-                if let index = entries.firstIndex(where: { $0.id == entryID }) {
-                    entries[index] = StartupEntry(item: newItem,
-                                                  classification: snapshot.classification,
-                                                  printStatus: nil)
+        switch action {
+        case .disable:
+            guard let plan = StartupPlanner.disablePlan(for: confirmed.item,
+                                                        classification: confirmed.classification,
+                                                        uid: getuid()) else {
+                lastActionError = .notPlanned
+                return
+            }
+            destination = plan.disabledURL
+            operation = { inspect in
+                Self.performDisable(plan, identity: identity, inspect: inspect, runner: runner)
+            }
+        case .restore:
+            guard let plan = StartupPlanner.restorePlan(for: confirmed.item) else {
+                lastActionError = .notPlanned
+                return
+            }
+            destination = plan.restoredURL
+            let plistDefault = confirmed.item.disabledInPlist
+            operation = { inspect in
+                Self.performRestore(plan, identity: identity, label: label, plistDefault: plistDefault,
+                                    inspect: inspect, runner: runner)
+            }
+        }
+
+        lastActionError = nil
+        inventoryRevision += 1
+        actingID = confirmed.id
+        defer { actingID = nil }
+        let result = await Task.detached(priority: .userInitiated) {
+            var observed: StartupJobStatus = .unknown
+            let error = operation {
+                let status = Self.inspect(label: label, runner: runner)
+                observed = status
+                return status
+            }
+            var checkedPaths: Set<String> = []
+            var items: [StartupLaunchItem] = []
+            for url in [source, destination] {
+                if let mode = Self.fileMode(at: url) {
+                    checkedPaths.insert(url.path)
+                    if mode & S_IFMT != S_IFDIR {
+                        items.append(StartupInventory.item(plistURL: url, domain: .userAgents))
+                    }
+                } else if errno == ENOENT || errno == ENOTDIR {
+                    checkedPaths.insert(url.path)
                 }
             }
-            await concludeAction(entryID: entryID, error: nil)
-        case .failure(let error):
-            await concludeAction(entryID: entryID, error: error)
-        }
-    }
-
-    /// Renames `<name>.plist.disabled` back to `<name>.plist` and
-    /// bootstraps the restored path. When the bootstrap fails the file
-    /// is renamed back to its disabled name before the error is marked.
-    func restore(entryID: String) async {
-        await MainActor.run {
-            lastActionError = nil
-            actingIDs.insert(entryID)
-        }
-        let snapshot: StartupEntry? = await MainActor.run {
-            entries.first(where: { $0.id == entryID })
-        }
-        guard let snapshot,
-              let plan = StartupPlanner.restorePlan(for: snapshot.item) else {
-            await concludeAction(entryID: entryID, error: .notPlanned)
-            return
-        }
-        let runner = launchctlRunner
-        let outcome = await Task.detached(priority: .userInitiated) {
-            Self.performRestore(plan: plan, runner: runner)
-        }.value
-        switch outcome {
-        case .success(let newItem):
-            await MainActor.run {
-                if let index = entries.firstIndex(where: { $0.id == entryID }) {
-                    entries[index] = StartupEntry(item: newItem,
-                                                  classification: snapshot.classification,
-                                                  printStatus: nil)
+            let completedMove = checkedPaths.count == 2 && items.count == 1 &&
+                items.first?.plistURL == destination && items.first?.identity == identity
+            let current = Self.classify(items).map { entry in
+                var entry = entry
+                if entry.item.label == label {
+                    entry.jobStatus = Self.status(observed, for: entry.item)
                 }
+                return entry
             }
-            await concludeAction(entryID: entryID, error: nil)
-            await refreshStatus(for: newItem.plistURL.path)
-        case .failure(let error):
-            await concludeAction(entryID: entryID, error: error)
-        }
-    }
-
-    /// Every action exit funnels here on the main thread: the error is
-    /// recorded (a nil error keeps the cleared state) and the acting
-    /// flag is removed, which is the `defer` removal for an action that
-    /// hops between the main thread and a detached worker.
-    private func concludeAction(entryID: String, error: StartupActionError?) async {
-        await MainActor.run {
-            if let error { lastActionError = error }
-            actingIDs.remove(entryID)
-        }
+            return (error: error ?? (completedMove ? nil : .incompleteTransition),
+                    checkedPaths: checkedPaths, entries: current)
+        }.value
+        entries = Self.sorted(entries.filter { !result.checkedPaths.contains($0.id) } + result.entries)
+        if result.checkedPaths.count != 2 { phase = .failed }
+        lastActionError = result.error
     }
 
     private static func performDisable(
-        plan: StartupDisablePlan,
-        label: String?,
-        runner: ([String]) -> (status: Int32, output: String)
-    ) -> Result<StartupLaunchItem, StartupActionError> {
-        let fm = FileManager.default
-        guard !pathExists(plan.disabledURL) else { return .failure(.destinationExists) }
-        // The identity is captured before the bootout: after it, the
-        // file must still be the very file the plan was made for. A
-        // source that vanished reads as a changed identity.
-        guard let identity = UninstallerSupport.fileIdentity(at: plan.sourceURL) else {
-            return .failure(.identityChanged)
+        _ plan: StartupDisablePlan,
+        identity: StartupPlistIdentity,
+        inspect: () -> StartupJobStatus,
+        runner: LaunchctlRunner
+    ) -> StartupActionError? {
+        let source = plan.sourceURL
+        let destination = plan.disabledURL
+        guard fileMode(at: destination) == nil, errno == ENOENT else { return .destinationExists }
+        guard matches(identity, at: source) else { return .identityChanged }
+
+        let before = inspect()
+        let wasLoaded = before.isLoaded(from: source)
+        guard wasLoaded || before == .absent else { return .printVerificationFailed }
+        guard matches(identity, at: source) else { return .identityChanged }
+        if wasLoaded {
+            _ = runner(plan.bootoutArguments)
+            let after = inspect()
+            guard after == .absent else {
+                return recoverRegistration(
+                    at: source, identity: identity, status: after == .unknown ? inspect() : after,
+                    after: .printVerificationFailed, inspect: inspect, runner: runner)
+            }
         }
-        // The bootout exit status is deliberately not trusted: booting
-        // out a job launchd has not loaded yet exits nonzero, which is
-        // not a failure. The print check below is the proof.
-        _ = runner(plan.bootoutArguments)
-        // One `print` after the bootout, no polling: a nonzero status
-        // proves launchd no longer reports the job, as in the
-        // uninstaller's unload check. Only then may the rename happen.
-        guard let label,
-              let printArguments = StartupLaunchctl.printArguments(
-                label: label, uid: getuid()),
-              runner(printArguments).status != 0 else {
-            return .failure(.printVerificationFailed)
+
+        let failure: StartupActionError
+        if !matches(identity, at: source) {
+            failure = .identityChanged
+        } else if !move(from: source, to: destination) {
+            failure = .renameFailed
+        } else {
+            guard matches(identity, at: destination) else { return .incompleteTransition }
+            if inspect() == .absent {
+                return verifiedMove(from: source, to: destination, identity: identity)
+                    ? nil : .incompleteTransition
+            }
+            guard moveBack(from: destination, to: source, identity: identity) else {
+                return .incompleteTransition
+            }
+            failure = .printVerificationFailed
         }
-        guard UninstallerSupport.fileIdentity(at: plan.sourceURL) == identity,
-              !isSymbolicLink(plan.sourceURL) else {
-            return .failure(.identityChanged)
+
+        guard wasLoaded else { return failure }
+        return recoverRegistration(at: source, identity: identity, status: inspect(),
+                                   after: failure, inspect: inspect, runner: runner)
+    }
+
+    private static func recoverRegistration(
+        at source: URL,
+        identity: StartupPlistIdentity,
+        status: StartupJobStatus,
+        after failure: StartupActionError,
+        inspect: () -> StartupJobStatus,
+        runner: LaunchctlRunner
+    ) -> StartupActionError {
+        if status.isLoaded(from: source), matches(identity, at: source) { return failure }
+        guard status == .absent, matches(identity, at: source),
+              let arguments = StartupLaunchctl.bootstrapArguments(plistPath: source.path, uid: getuid()) else {
+            return .incompleteTransition
         }
-        do {
-            try fm.moveItem(at: plan.sourceURL, to: plan.disabledURL)
-        } catch {
-            return .failure(.renameFailed)
-        }
-        return .success(StartupInventory.item(plistURL: plan.disabledURL,
-                                              domain: .userAgents))
+        _ = runner(arguments)
+        return inspect().isLoaded(from: source) ? failure : .incompleteTransition
     }
 
     private static func performRestore(
-        plan: StartupRestorePlan,
-        runner: ([String]) -> (status: Int32, output: String)
-    ) -> Result<StartupLaunchItem, StartupActionError> {
-        let fm = FileManager.default
-        guard !pathExists(plan.restoredURL) else { return .failure(.destinationExists) }
-        do {
-            try fm.moveItem(at: plan.sourceURL, to: plan.restoredURL)
-        } catch {
-            return .failure(.renameFailed)
+        _ plan: StartupRestorePlan,
+        identity: StartupPlistIdentity,
+        label: String,
+        plistDefault: Bool,
+        inspect: () -> StartupJobStatus,
+        runner: LaunchctlRunner
+    ) -> StartupActionError? {
+        let source = plan.sourceURL
+        let destination = plan.restoredURL
+        guard fileMode(at: destination) == nil, errno == ENOENT else { return .destinationExists }
+        guard matches(identity, at: source) else { return .identityChanged }
+        guard inspect() == .absent else { return .printVerificationFailed }
+        guard matches(identity, at: source) else { return .identityChanged }
+        guard let arguments = StartupLaunchctl.bootstrapArguments(plistPath: destination.path, uid: getuid()),
+              move(from: source, to: destination) else { return .renameFailed }
+        guard matches(identity, at: destination) else { return .incompleteTransition }
+
+        _ = runner(arguments)
+        var status = inspect()
+        var blockedByPreferences = false
+        if status == .absent {
+            let preferences = runner(["print-disabled", "gui/\(getuid())"])
+            blockedByPreferences = preferences.status == 0 &&
+                StartupLaunchctl.isDisabled(label: label, plistDefault: plistDefault, in: preferences.output) == true
+            status = inspect()
         }
-        guard let bootstrapArguments = StartupLaunchctl.bootstrapArguments(
-                plistPath: plan.restoredURL.path, uid: getuid()),
-              runner(bootstrapArguments).status == 0 else {
-            try? fm.moveItem(at: plan.restoredURL, to: plan.sourceURL)
-            return .failure(.bootstrapFailed)
+        if status.isLoaded(from: destination) || (blockedByPreferences && status == .absent) {
+            return verifiedMove(from: source, to: destination, identity: identity)
+                ? nil : .incompleteTransition
         }
-        return .success(StartupInventory.item(plistURL: plan.restoredURL,
-                                              domain: .userAgents))
+        let safeToRevert: Bool
+        switch status {
+        case .absent: safeToRevert = true
+        case .loaded(let details):
+            safeToRevert = details.plistPath?.hasPrefix("/") == true && !status.isLoaded(from: destination)
+        case .unknown: safeToRevert = false
+        }
+        guard safeToRevert,
+              moveBack(from: destination, to: source, identity: identity) else {
+            return .incompleteTransition
+        }
+        return .bootstrapFailed
     }
 
-    // MARK: - lstat helpers
+    private static func matches(_ identity: StartupPlistIdentity, at url: URL) -> Bool {
+        // The parent may be a symlinked folder (dotfiles setups): stat
+        // follows it, while identity(at:) still lstats the final file.
+        var parent = stat()
+        guard stat(url.deletingLastPathComponent().path, &parent) == 0,
+              parent.st_mode & S_IFMT == S_IFDIR else { return false }
+        return StartupInventory.identity(at: url) == identity
+    }
+
+    private static func move(from source: URL, to destination: URL) -> Bool {
+        renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0
+    }
+
+    private static func verifiedMove(from source: URL, to destination: URL, identity: StartupPlistIdentity) -> Bool {
+        matches(identity, at: destination) && fileMode(at: source) == nil && errno == ENOENT
+    }
+
+    private static func moveBack(from source: URL, to destination: URL, identity: StartupPlistIdentity) -> Bool {
+        matches(identity, at: source) && move(from: source, to: destination) && matches(identity, at: destination)
+    }
 
     private static func fileMode(at url: URL) -> mode_t? {
         var info = stat()
@@ -379,17 +452,8 @@ final class StartupManagerService: ObservableObject {
         return info.st_mode
     }
 
-    private static func pathExists(_ url: URL) -> Bool {
-        fileMode(at: url) != nil
-    }
-
-    private static func isSymbolicLink(_ url: URL) -> Bool {
-        guard let mode = fileMode(at: url) else { return false }
-        return (mode & S_IFMT) == S_IFLNK
-    }
-
     private static func isDirectory(_ url: URL) -> Bool {
         guard let mode = fileMode(at: url) else { return false }
-        return (mode & S_IFMT) == S_IFDIR
+        return mode & S_IFMT == S_IFDIR
     }
 }
