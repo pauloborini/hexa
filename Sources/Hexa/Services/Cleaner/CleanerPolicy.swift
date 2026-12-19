@@ -176,7 +176,7 @@ enum CleanerPolicy {
         "com.apple.systempreferences", "com.apple.controlcenter",
         "com.apple.finder", "com.apple.dock",
         "com.apple.FontRegistry", "com.apple.ATS",
-        "com.apple.akd", "com.apple.AuthKit",
+        "com.apple.akd", "com.apple.AuthKit", "com.apple.appleaccountd", "com.apple.amsaccountsd",
         "com.paceap.", "com.native-instruments", "com.fabfilter",
         // This cache also holds installed customizations that cannot be rebuilt.
         "com.spotify.client",
