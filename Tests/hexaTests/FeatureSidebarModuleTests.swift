@@ -25,6 +25,7 @@ final class FeatureSidebarModuleTests: XCTestCase {
         XCTAssertNil(SidebarModule.module(containing: .mediaTools))
         XCTAssertNil(SidebarModule.module(containing: .monitorCPU))
         XCTAssertNil(SidebarModule.module(containing: .notch))
+        XCTAssertNil(SidebarModule.module(containing: .startupManager))
     }
 
     func testModuleGroups() {

@@ -1126,6 +1126,7 @@ extension AppFeature {
         case .uninstaller: return s.uninstallerName
         case .killProcess: return FeatureStrings.killProcess(L10n.shared.language).pageTitle
         case .portManager: return FeatureStrings.portManager(L10n.shared.language).title
+        case .startupManager: return FeatureStrings.startupManager(L10n.shared.language).pageTitle
         case .appUpdates: return FeatureStrings.appUpdates(L10n.shared.language).pageTitle
         case .screenshot: return FeatureStrings.screenshot(L10n.shared.language).pageTitle
         case .screenOCR: return s.ocrName
@@ -1165,6 +1166,7 @@ extension AppFeature {
         case .uninstaller: return hub.descUninstaller
         case .killProcess: return FeatureStrings.killProcess(L10n.shared.language).hubDescription
         case .portManager: return FeatureStrings.portManager(L10n.shared.language).hubDescription
+        case .startupManager: return FeatureStrings.startupManager(L10n.shared.language).hubDescription
         case .appUpdates: return FeatureStrings.appUpdates(L10n.shared.language).hubDescription
         case .screenshot: return FeatureStrings.screenshot(L10n.shared.language).hubDescription
         case .screenOCR: return hub.descScreenOCR

@@ -222,9 +222,9 @@ extension AppFeature {
         case .mixer:
             return FeatureSettingsDestination(.mixer)
 
-        case .keepAwake, .brightness, .maintenanceTasks:
-            // Keep Awake, brightness and maintenance tasks configure themselves in the panel;
-            // the hub is their honest Settings surface.
+        case .keepAwake, .brightness, .maintenanceTasks, .startupManager:
+            // Keep Awake, brightness, maintenance tasks and the startup manager configure
+            // themselves in the panel; the hub is their honest Settings surface.
             return FeatureSettingsDestination(.features)
 
         case .mediaTools: return FeatureSettingsDestination(.media)
