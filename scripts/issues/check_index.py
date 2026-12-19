@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Confere o registro de issues: índice = disco, rodapé = contagem, VERIFIED exige smoke."""
+"""Valida a pasta ativa de issues: formato ISSUE-NNN, número único, **Estado:** presente.
+
+A pasta ativa (.app-work/issues/) guarda só o que exige ação. O acervo histórico fica
+fora dela (.app-work/private/) e não entra nesta conferência nem na numeração.
+"""
 import argparse
 import re
 import sys
@@ -7,108 +11,71 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 
-STATUS_RE = re.compile(r"\*\*Status:\*\*\s*([A-Z]+)")
-ROW_RE = re.compile(r"^\|\s*(ISSUE-\d+)\s*\|")
-FOOTER_RE = re.compile(
-    r"Total:\s*(\d+) issues \((\d+) OPEN, (\d+) FIXED[^,]*, (\d+) VERIFIED, (\d+) CLOSED\)"
-)
-SMOKE_RE = re.compile(r"\*\*Smoke:\*\*\s*(\S+?RECORD\.md)\s*;\s*m[óo]dulo:\s*(.+?)\s*$")
-SECTION_STATE = {"open": "OPEN", "fixed": "FIXED", "verified": "VERIFIED", "closed": "CLOSED"}
-STATES = ["OPEN", "FIXED", "VERIFIED", "CLOSED"]
+ISSUE_FILE_RE = re.compile(r"^ISSUE-(\d+)\.md$")
+STATUS_RE = re.compile(r"\*\*Estado:\*\*\s*(\S.*)$", re.MULTILINE)
 
 
-def read_index(index_path):
-    """Devolve {id: estado da seção} e a lista de ids repetidos."""
-    rows, dups, section = {}, [], None
-    for line in index_path.read_text(encoding="utf-8").splitlines():
-        if line.startswith("## "):
-            section = SECTION_STATE.get(line[3:].split()[0].lower())
-            continue
-        m = ROW_RE.match(line)
-        if m and section:
-            if m.group(1) in rows:
-                dups.append(m.group(1))
-            rows[m.group(1)] = section
-    return rows, dups
+def format_issue_id(number):
+    """Padding canônico: mínimo de três dígitos, sem truncar (999 -> 1000)."""
+    return f"ISSUE-{number:03d}"
 
 
-def module_result(record_path, module):
-    """Devolve None se toda linha do módulo traz pass (uma por classe de chip); senão a mensagem de erro."""
-    if not record_path.is_file():
-        return f"RECORD.md ausente: {record_path}"
-    found = []
-    for line in record_path.read_text(encoding="utf-8").splitlines():
-        if not line.lstrip().startswith("|"):
-            continue
-        cells = [c.strip().casefold() for c in line.strip().strip("|").split("|")]
-        if module.casefold() in cells:
-            found.append(cells)
-    if not found:
-        return f"módulo {module} sem linha em {record_path}"
-    if any("pass" not in cells for cells in found):
-        return f"módulo {module} não aparece como pass em todas as classes de {record_path}"
-    return None
+def issue_numbers(issues_dir):
+    """Números das fichas ISSUE-*.md na pasta, ordenados pelo valor numérico."""
+    numbers = []
+    for path in Path(issues_dir).glob("ISSUE-*.md"):
+        match = ISSUE_FILE_RE.match(path.name)
+        if match:
+            numbers.append(int(match.group(1)))
+    return sorted(numbers)
 
 
-def check(issues_dir, repo_root):
+def next_issue_id(numbers):
+    """Próxima identificação livre; pasta vazia começa em ISSUE-001."""
+    return format_issue_id(max(numbers) + 1 if numbers else 1)
+
+
+def check(issues_dir):
     """Devolve a lista de erros; lista vazia significa gate verde."""
+    issues_dir = Path(issues_dir)
+    if not issues_dir.is_dir():
+        return [f"pasta de issues ausente: {issues_dir}"]
+
     errors = []
-    index_path = issues_dir / "INDEX.md"
-    rows, dups = read_index(index_path)
-    for iid in dups:
-        errors.append(f"{iid}: linha duplicada no INDEX")
-
-    disk = {}
-    for f in sorted(issues_dir.glob("ISSUE-*.md")):
-        iid = f.stem
-        text = f.read_text(encoding="utf-8")
-        m = STATUS_RE.search(text)
-        if not m:
-            errors.append(f"{iid}: sem campo **Status:**")
+    seen = {}
+    for path in sorted(issues_dir.glob("ISSUE-*.md"), key=lambda p: p.name):
+        match = ISSUE_FILE_RE.match(path.name)
+        if not match:
+            errors.append(f"{path.name}: nome fora do formato ISSUE-NNN")
             continue
-        status = m.group(1)
-        disk[iid] = status
-        if iid not in rows:
-            errors.append(f"{iid}: arquivo sem linha no INDEX (órfã)")
+        digits = match.group(1)
+        if len(digits) < 3:
+            errors.append(f"{path.name}: número com menos de três dígitos")
             continue
-        if rows[iid] != status:
-            errors.append(f"{iid}: status {status} mas o INDEX lista na seção {rows[iid]}")
-        if status == "VERIFIED":
-            sm = SMOKE_RE.search(text)
-            if not sm:
-                errors.append(f"{iid}: VERIFIED sem evidência de smoke (linha **Smoke:** com RECORD.md e módulo)")
-            else:
-                err = module_result(repo_root / sm.group(1), sm.group(2))
-                if err:
-                    errors.append(f"{iid}: VERIFIED sem smoke válido: {err}")
-
-    for iid in sorted(set(rows) - set(disk)):
-        errors.append(f"{iid}: linha no INDEX sem arquivo em disco")
-
-    counts = {s: sum(1 for v in rows.values() if v == s) for s in STATES}
-    footer = FOOTER_RE.search(index_path.read_text(encoding="utf-8"))
-    if not footer:
-        errors.append("rodapé Total ausente ou fora do formato")
-    else:
-        declared = dict(zip(["total", *STATES], map(int, footer.groups())))
-        expected = {"total": sum(counts.values()), **counts}
-        if declared != expected:
-            errors.append(f"rodapé diverge do índice: rodapé {declared} vs índice {expected}")
+        number = int(digits)
+        if number in seen:
+            errors.append(
+                f"{format_issue_id(number)}: número duplicado ({seen[number]} e {path.name})"
+            )
+            continue
+        seen[number] = path.name
+        if not STATUS_RE.search(path.read_text(encoding="utf-8")):
+            errors.append(f"{path.stem}: sem campo **Estado:**")
     return errors
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--issues-dir", type=Path, default=REPO / ".app-work" / "issues")
-    parser.add_argument("--repo-root", type=Path, default=REPO)
     args = parser.parse_args(argv)
-    errors = check(args.issues_dir, args.repo_root)
-    for e in errors:
-        print(f"ERRO {e}")
+    errors = check(args.issues_dir)
+    for error in errors:
+        print(f"ERRO {error}")
     if errors:
         print(f"{len(errors)} erro(s)")
         return 1
-    print("OK: índice = disco, rodapé conferido, VERIFIED com smoke")
+    numbers = issue_numbers(args.issues_dir)
+    print(f"OK: {len(numbers)} issues ativas; próxima: {next_issue_id(numbers)}")
     return 0
 
 

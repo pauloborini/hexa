@@ -6,7 +6,7 @@
 - Sincronizar a versão com `CHANGELOG.md`, `release.json`, tag e Homebrew Cask.
 - `release.json` é gerado dentro da pasta do artefato, não é um arquivo-fonte na raiz.
 - O build inteiro avança a partir do último build público. Exemplo: v0.2.0 build 2, v0.3.0 build 3.
-- A nova seção do `CHANGELOG.md` deve cobrir todos os idiomas de `AppLanguage.allCases`.
+- A nova seção do `CHANGELOG.md` é escrita somente na preparação da release, por comparação com a última versão efetivamente distribuída ao público do canal (na primeira distribuição, as capacidades entregues). Deve cobrir todos os idiomas de `AppLanguage.allCases`, agrupar por resultado percebido pelo usuário e comunicar capacidade nova, incompatibilidade, correção de defeito que o usuário podia encontrar e aviso de segurança apropriado. Omitir IDs internos, manutenção de testes, detalhes de implementação e erros intermediários da entrega. Issue não obriga nota pública e mudança pública não exige issue; erro de desenvolvimento normal não vira entrada só por ter existido.
 - Alvo público: app macOS arm64 em DMG assinado com Developer ID e notarizado pela Apple.
 - Destino: GitHub Releases em `pauloborini/hexa`; o mesmo DMG serve para instalação manual e Sparkle.
 - O asset `appcast.xml` usa o enclosure versionado do DMG e a assinatura EdDSA.
@@ -42,7 +42,7 @@
 7. Criar ou validar o backup EdDSA AES-256 fora do repositório antes de assinar o appcast. Conferir a evidência de recuperação da chave em um Chaveiro isolado. Notarizar o app e o DMG, validar os tickets e então gerar o appcast assinado a partir do DMG final.
 8. Rodar a classe C no app e no DMG e conferir `codesign`, Gatekeeper e o requisito designado contra a versão pública anterior antes do publisher.
 9. Criar a tag anotada no SHA final de `main`, enviar a tag e publicar apenas pelo publisher do repositório. Confirmar tag, estado da release, lista de assets e o feed `releases/latest` público.
-10. Depois da publicação, gerar e testar o Homebrew Cask, integrar o Cask e o recibo final por PR para `main`, e sincronizar `main` para `develop` por PR.
+10. Depois da publicação, gerar e testar o Homebrew Cask, integrar o Cask por PR para `main`, e sincronizar `main` para `develop` por PR.
 
 ## Comandos de distribuição
 
@@ -94,7 +94,6 @@ A raiz já ignora `.app-work/`, `.build/` e `build/`. Os recibos locais, appcast
 
 - Runbook operacional: `.app-work/releases/RUNBOOK_X.Y.Z.md`.
 - Recibo local: `.app-work/releases/RELEASE_X.Y.Z.md`.
-- Cópia versionada do recibo: `scripts/release/receipts/RELEASE_X.Y.Z.md`.
-- O publisher usa o recibo local em `--notes`. Finalizá-lo com SHA, checksum e notarização antes da publicação.
-- Finalizar a cópia versionada com os valores reais depois da publicação, junto com a atualização do Cask no PR pós-publicação. Essa alteração posterior não muda o SHA do DMG publicado.
+- O publisher usa o recibo local em `--notes`. Finalizá-lo com SHA, checksum e notarização antes da publicação. Ele é a evidência interna da release e a fonte das notas públicas dela; não há cópia versionada.
+- Histórico anterior ao marco zero de 2026-12-19 (CHANGELOG, recibos versionados e issues): acervo interno em `.app-work/private/legado-issues-changelog-2026-12-19/`; não reimportar para as superfícies ativas.
 - Não guardar backups ou recibos de release em `_app-vault/`.
