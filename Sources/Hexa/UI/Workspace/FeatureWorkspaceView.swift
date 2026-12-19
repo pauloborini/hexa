@@ -255,8 +255,26 @@ struct FeatureWorkspaceView: View {
                 action: { PortManagerService.shared.refresh() }
             )
             .help(portStrings.refresh)
+        } else if state.feature == .startupManager {
+            StartupScanButton(label: FeatureStrings.startupManager(l10n.language).scanButton)
         } else if isDynamicIsland {
             NotchActivationControl()
+        }
+    }
+
+    private struct StartupScanButton: View {
+        @ObservedObject private var startupManager = StartupManagerService.shared
+        let label: String
+
+        var body: some View {
+            HexaIconButton(
+                icon: "arrow.clockwise",
+                label: label,
+                variant: .small,
+                action: { Task { await startupManager.refresh() } }
+            )
+            .disabled(!startupManager.canChangeInventory)
+            .help(label)
         }
     }
 
@@ -598,6 +616,7 @@ struct FeatureWorkspaceView: View {
             case .uninstaller: UninstallerView().padding(.horizontal, HexaTheme.Spacing.xxl)
             case .killProcess: KillProcessView().padding(.horizontal, HexaTheme.Spacing.xxl)
             case .portManager: PortManagerView().padding(.horizontal, HexaTheme.Spacing.xxl)
+            case .startupManager: StartupManagerView().padding(.horizontal, HexaTheme.Spacing.xxl)
             case .dockDisplayLock: DockDisplayLockView()
             case .menuBarHiding: MenuBarHidingView()
             case .windowManager: WindowManagerView(settingsMode: state.featureSettingsMode)

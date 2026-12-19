@@ -4,7 +4,7 @@ O Hexa reúne os módulos especializados do escopo (DEC-001) em uma única aplic
 
 Cada módulo foi construído sob o princípio de operação sob demanda (DEC-002): painéis e varreduras só rodam quando abertos ou pedidos, sem polling em fundo. As únicas exceções são as nominadas no próprio DEC-002 (atividades da Dynamic Island habilitada, sessão ativa do Fan Control, observadores do Mixer e agendamento do Cleaner configurado pelo usuário) e as leituras opt-in na menu bar (DEC-003).
 
-Os módulos são instalados e desinstalados em **Recursos > Catálogo**; a finalidade de cada permissão e os módulos que a usam ficam em **Recursos > Permissões**. Kill Process, Port Manager, Fan Control, Dock em uma tela, Ícones da menu bar e Gerenciador de janelas vêm desinstalados por padrão (DEC-050).
+Os módulos são instalados e desinstalados em **Recursos > Catálogo**; a finalidade de cada permissão e os módulos que a usam ficam em **Recursos > Permissões**. Kill Process, Port Manager, Fan Control, Dock em uma tela, Ícones da menu bar, Gerenciador de janelas e Gerenciador de Inicialização vêm desinstalados por padrão (DEC-050).
 
 ---
 
@@ -233,6 +233,18 @@ Organiza e redimensiona janelas em posições precisas na tela através de atalh
 - **Grade Visual na Janela Operacional:** A tela do módulo no Hexa oferece um seletor visual interativo para aplicar diretamente qualquer layout com um clique do mouse ou navegar por teclado.
 - **Resiliência a Dimensões Mínimas:** Para janelas com restrições rígidas de tamanho mínimo (`minSize`), o motor ancora a janela na área visível da tela em vez de quebrar o enquadramento.
 - **Conformidade Sob Demanda (DEC-002):** Zero polling ou timers em segundo plano. Os listeners são puramente orientados a eventos, acionados apenas quando atalhos globais ou arrastos de janela ocorrem.
+
+---
+
+## 16. Gerenciador de Inicialização
+
+Lista os LaunchAgents e LaunchDaemons que iniciam com o Mac e permite desligar ou restaurar os itens do usuário sem sair do Hexa (DEC-054):
+
+- **Inventário sob demanda:** A varredura roda só quando você abre o módulo ou pede de novo, sem polling em fundo (DEC-002). Estão as três pastas (`~/Library/LaunchAgents`, `/Library/LaunchAgents` e `/Library/LaunchDaemons`), com busca e filtros por escopo.
+- **Classificação honesta:** Um item só é marcado como órfão quando todos os executáveis dele sumiram e nenhum dono instalado responde por ele. Plist inválido, caminho em volume desmontado ou executável relativo sem resolução aparecem como indecidíveis, nunca como órfãos silenciosos.
+- **Desligar e Restaurar reversíveis:** Nos itens do usuário, Desligar descarrega o job (com confirmação de que o launchd não o reporta mais) e renomeia o plist para `.plist.disabled` na mesma pasta; Restaurar devolve o arquivo e recarrega o job. Nada é apagado: dá para desfazer sempre pelo próprio módulo.
+- **Sistema somente leitura:** Itens de sistema aparecem para consulta, sem botão de escrita. Os itens de login de outros apps continuam nos Ajustes do Sistema do macOS, que o módulo abre por um botão, porque não há API pública para alterná-los.
+- **Estado sob demanda:** Ao expandir um item do usuário, o módulo consulta na hora se o job está carregado e qual foi o último código de saída.
 
 ---
 

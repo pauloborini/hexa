@@ -3,6 +3,128 @@
 
 # Changelog
 
+## [0.8.0] - 2026-12-19
+
+<!-- locale: en-US -->
+### Startup Manager
+- A new Startup Manager lists the LaunchAgents and LaunchDaemons on this Mac when you run a scan.
+- You can filter items by name or label and by scope (All, User, System, Orphans, Disabled), and see whether each item is running, loaded or not loaded.
+- Your own items can be turned off and back on: turning off stops the item and renames its plist to .disabled. Nothing is deleted, and restoring brings back the original name.
+- Items whose app no longer exists are marked Orphan. When Hexa cannot be sure, an item is marked Undecidable or Protected and is not treated as removable.
+- Login items from other apps remain in System Settings. Hexa does not turn them on or off here.
+
+<!-- locale: pt-BR -->
+### Gerenciador de Inicialização
+- Um novo Gerenciador de Inicialização lista os LaunchAgents e LaunchDaemons deste Mac quando você executa uma varredura.
+- Você pode filtrar itens por nome ou rótulo e por escopo (Todos, Usuário, Sistema, Órfãos, Desativados) e ver se cada item está em execução, carregado ou não carregado.
+- Os seus itens podem ser desligados e religados: desligar interrompe o item e renomeia o plist dele para .disabled. Nada é apagado, e restaurar devolve o nome original.
+- Itens cujo app não existe mais são marcados como Órfão. Quando o Hexa não tem certeza, o item é marcado como Indecidível ou Protegido e não é tratado como removível.
+- Itens de início de outros apps continuam nos Ajustes do Sistema. O Hexa não liga nem desliga esses itens aqui.
+
+<!-- locale: tr -->
+### Başlangıç Yöneticisi
+- Yeni bir Başlangıç Yöneticisi, tarama yaptığınızda bu Mac'deki LaunchAgents ve LaunchDaemons öğelerini listeler.
+- Öğeleri ada veya etikete göre ve kapsama göre (Tümü, Kullanıcı, Sistem, Yetimler, Devre Dışı) süzebilir ve her öğenin çalışıp çalışmadığını, yüklü olup olmadığını görebilirsiniz.
+- Kendi öğeleriniz kapatılıp tekrar açılabilir: kapatmak öğeyi durdurur ve plist'inin adını .disabled olarak değiştirir. Hiçbir şey silinmez ve geri yükleme özgün adı geri getirir.
+- Uygulaması artık olmayan öğeler Yetim olarak işaretlenir. Hexa emin olamadığında öğe Kararsız veya Korumalı olarak işaretlenir ve kaldırılabilir sayılmaz.
+- Diğer uygulamaların oturum açma öğeleri Sistem Ayarları'nda kalır. Hexa bunları burada açıp kapatmaz.
+
+<!-- locale: ru -->
+### Менеджер автозапуска
+- Новый Менеджер автозапуска перечисляет LaunchAgents и LaunchDaemons на этом Mac при сканировании.
+- Можно фильтровать элементы по имени или метке и по области (Все, Пользователь, Система, «Сироты», Отключено) и видеть, запущен ли элемент, загружен ли он или не загружен.
+- Свои элементы можно отключить и включить обратно: отключение останавливает элемент и переименовывает его plist в .disabled. Ничего не удаляется, а восстановление возвращает исходное имя.
+- Элементы, чье приложение больше не существует, помечаются как «Сироты». Когда Hexa не уверен, элемент помечается как «Неопределённый» или «Защищённый» и не считается удаляемым.
+- Элементы входа от других приложений остаются в настройках системы. Hexa не включает и не отключает их здесь.
+
+<!-- locale: es -->
+### Gestor de inicio
+- Un nuevo Gestor de inicio enumera los LaunchAgents y LaunchDaemons de este Mac cuando ejecutas un análisis.
+- Puedes filtrar elementos por nombre o etiqueta y por alcance (Todos, Usuario, Sistema, Huérfanos, Desactivados) y ver si cada elemento está en ejecución, cargado o no cargado.
+- Tus propios elementos se pueden desactivar y volver a activar: desactivar detiene el elemento y renombra su plist a .disabled. No se elimina nada, y restaurar devuelve el nombre original.
+- Los elementos cuya app ya no existe se marcan como Huérfano. Cuando Hexa no está seguro, el elemento se marca como Indecidible o Protegido y no se trata como eliminable.
+- Los elementos de inicio de otras apps permanecen en Ajustes del Sistema. Hexa no los activa ni desactiva aquí.
+
+<!-- locale: sk -->
+### Správca spustenia
+- Nový Správca spustenia pri skenovaní vymenúva LaunchAgents a LaunchDaemons na tomto Macu.
+- Položky môžete filtrovať podľa názvu alebo označenia a podľa rozsahu (Všetko, Používateľ, Systém, Sirôty, Vypnuté) a vidieť, či je každá položka spustená, načítaná alebo nenačítaná.
+- Vlastné položky možno vypnúť a znova zapnúť: vypnutie položku zastaví a premenuje jej plist na .disabled. Nič sa neodstráni a obnovenie vráti pôvodný názov.
+- Položky, ktorých aplikácia už neexistuje, sú označené ako Sirota. Keď si Hexa nie je istý, položka je označená ako Nerozhodnuteľná alebo Chránená a nepovažuje sa za odstrániteľnú.
+- Prihlasovacie položky iných aplikácií zostávajú v Systémových nastaveniach. Hexa ich tu nezapína ani nevypína.
+
+<!-- locale: de -->
+### Autostart-Manager
+- Ein neuer Autostart-Manager listet beim Scannen die LaunchAgents und LaunchDaemons auf diesem Mac.
+- Sie können Elemente nach Name oder Label und nach Bereich filtern (Alle, Benutzer, System, Waisen, Deaktiviert) und sehen, ob jedes Element läuft, geladen oder nicht geladen ist.
+- Eigene Elemente können aus- und wieder eingeschaltet werden: Das Ausschalten stoppt das Element und benennt seine plist in .disabled um. Es wird nichts gelöscht, und das Wiederherstellen bringt den ursprünglichen Namen zurück.
+- Elemente, deren App nicht mehr vorhanden ist, werden als Waise markiert. Wenn Hexa sich nicht sicher ist, wird ein Element als Unentscheidbar oder Geschützt markiert und nicht als entfernbar behandelt.
+- Anmeldeelemente anderer Apps bleiben in den Systemeinstellungen. Hexa schaltet sie hier nicht ein oder aus.
+
+<!-- locale: fr -->
+### Gestionnaire de démarrage
+- Un nouveau Gestionnaire de démarrage liste les LaunchAgents et LaunchDaemons sur ce Mac lorsque vous lancez une analyse.
+- Vous pouvez filtrer les éléments par nom ou étiquette et par portée (Tous, Utilisateur, Système, Orphelins, Désactivés) et voir si chaque élément est en cours d'exécution, chargé ou non chargé.
+- Vos propres éléments peuvent être désactivés puis réactivés : la désactivation arrête l'élément et renomme son plist en .disabled. Rien n'est supprimé et la restauration rétablit le nom d'origine.
+- Les éléments dont l'app n'existe plus sont marqués Orphelin. Lorsque Hexa n'est pas sûr, un élément est marqué Indécidable ou Protégé et n'est pas traité comme supprimable.
+- Les éléments de connexion des autres apps restent dans les Réglages Système. Hexa ne les active ni ne les désactive ici.
+
+<!-- locale: it -->
+### Gestore di avvio
+- Un nuovo Gestore di avvio elenca i LaunchAgents e i LaunchDaemons su questo Mac quando esegui una scansione.
+- Puoi filtrare gli elementi per nome o etichetta e per ambito (Tutti, Utente, Sistema, Orfani, Disabilitati) e vedere se ogni elemento è in esecuzione, caricato o non caricato.
+- I tuoi elementi possono essere disattivati e riattivati: la disattivazione arresta l'elemento e rinomina il suo plist in .disabled. Non viene eliminato nulla e il ripristino riporta il nome originale.
+- Gli elementi la cui app non esiste più sono contrassegnati come Orfano. Quando Hexa non è certo, un elemento viene contrassegnato come Indecidibile o Protetto e non viene trattato come rimovibile.
+- Gli elementi di accesso di altre app restano nelle Impostazioni di Sistema. Hexa non li attiva né li disattiva qui.
+
+<!-- locale: ja -->
+### スタートアップマネージャ
+- 新しいスタートアップマネージャは、スキャンするとこのMac上のLaunchAgentsとLaunchDaemonsを表示します。
+- 名前やラベルで、また範囲（すべて、ユーザー、システム、孤立、無効）で絞り込むことができ、各項目が実行中か、読み込まれているか、読み込まれていないかを確認できます。
+- 自分の項目はオフにして元に戻すことができます。オフにすると項目は停止し、そのplistは.disabledに名前が変わります。何も削除されず、復元すると元の名前に戻ります。
+- アプリがもう存在しない項目は「孤立」と表示されます。Hexaが確信できない場合は「判断不可」または「保護済み」と表示され、削除可能として扱われません。
+- 他のアプリのログイン項目はシステム設定に残ります。Hexaはここでそれらをオン/オフしません。
+
+<!-- locale: ko -->
+### 시작 관리자
+- 새로운 시작 관리자는 스캔 시 이 Mac의 LaunchAgents와 LaunchDaemons를 나열합니다.
+- 이름이나 레이블로, 그리고 범위별(전체, 사용자, 시스템, 고아, 비활성화)로 항목을 필터링하고 각 항목이 실행 중인지, 로드되었는지, 로드되지 않았는지 확인할 수 있습니다.
+- 자신의 항목은 끌 수 있고 다시 켤 수 있습니다. 끄면 항목이 중지되고 해당 plist의 이름이 .disabled로 바뀝니다. 아무것도 삭제되지 않으며 복원하면 원래 이름으로 돌아갑니다.
+- 앱이 더 이상 존재하지 않는 항목은 '고아'로 표시됩니다. Hexa가 확신하지 못하면 항목은 '판단할 수 없음' 또는 '보호됨'으로 표시되며 제거 가능한 것으로 취급되지 않습니다.
+- 다른 앱의 로그인 항목은 시스템 설정에 남아 있습니다. Hexa는 여기서 이를 켜거나 끄지 않습니다.
+
+<!-- locale: uk -->
+### Менеджер автозапуску
+- Новий Менеджер автозапуску перелічує LaunchAgents та LaunchDaemons на цьому Mac під час сканування.
+- Можна фільтрувати елементи за назвою або міткою та за областю (Усі, Користувач, Система, «Сироти», Вимкнено) і бачити, чи запущено елемент, чи завантажено його, чи ні.
+- Власні елементи можна вимкнути та ввімкнути знову: вимкнення зупиняє елемент і перейменовує його plist на .disabled. Нічого не видаляється, а відновлення повертає початкову назву.
+- Елементи, чий застосунок більше не існує, позначаються як «Сирота». Коли Hexa не впевнений, елемент позначається як «Невизначений» або «Захищений» і не вважається таким, що можна видалити.
+- Елементи входу від інших застосунків залишаються в налаштуваннях системи. Hexa не вмикає та не вимикає їх тут.
+
+<!-- locale: zh-Hans -->
+### 启动管理器
+- 新的启动管理器会在扫描时列出这台 Mac 上的 LaunchAgents 和 LaunchDaemons。
+- 您可以按名称或标签、以及按范围（全部、用户、系统、孤立、已禁用）筛选项目，并查看每个项目是否正在运行、已加载或未加载。
+- 您可以关闭并重新开启自己的项目：关闭会停止该项目，并将它的 plist 重命名为 .disabled。不会删除任何内容，恢复时将还原为原来的名称。
+- 其应用程序已不存在的项目会标记为“孤立”。当 Hexa 不确定时，项目会标记为“无法判断”或“受保护”，不会被视为可移除。
+- 其他应用的登录项目仍保留在系统设置中。Hexa 不会在这里开启或关闭它们。
+
+<!-- locale: zh-TW -->
+### 啟動管理器
+- 新的啟動管理器會在掃描時列出這台 Mac 上的 LaunchAgents 和 LaunchDaemons。
+- 您可以依名稱或標籤，以及依範圍（全部、使用者、系統、孤立、已停用）篩選項目，並查看每個項目是否正在執行、已載入或未載入。
+- 您可以關閉並重新開啟自己的項目：關閉會停止該項目，並將它的 plist 重新命名為 .disabled。不會刪除任何內容，復原時將還原為原來的名稱。
+- 其應用程式已不存在的項目會標記為「孤立」。當 Hexa 不確定時，項目會標記為「無法判斷」或「受保護」，不會被視為可移除。
+- 其他應用程式的登入項目仍保留在系統設定中。Hexa 不會在這裡開啟或關閉它們。
+
+<!-- locale: zh-HK -->
+### 啟動管理器
+- 新的啟動管理器會在掃描時列出這台 Mac 上的 LaunchAgents 和 LaunchDaemons。
+- 您可以依名稱或標籤，以及依範圍（全部、使用者、系統、孤立、已停用）篩選項目，並查看每個項目是否正在執行、已載入或未載入。
+- 您可以關閉並重新開啟自己的項目：關閉會停止該項目，並將它的 plist 重新命名為 .disabled。不會刪除任何內容，復原時將還原為原來的名稱。
+- 其應用程式已不存在的項目會標記為「孤立」。當 Hexa 不確定時，項目會標記為「無法判斷」或「受保護」，不會被視為可移除。
+- 其他應用程式的登入項目仍保留在系統設定中。Hexa 不會在這裡開啟或關閉它們。
+
 ## [0.7.0] - 2026-12-15
 
 <!-- locale: en-US -->

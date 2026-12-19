@@ -1,10 +1,11 @@
 # escopo-do-app
 
-Affects: [app-updates, monitor, uninstaller, cleaner, maintenance-tasks, media-tools, dynamic-island, mixer, keep-awake, keyboard-light, screen-brightness, kill-process, port-manager, screen-capture, dock-display-lock, menu-bar-hiding, window-manager]
+Affects: [app-updates, monitor, uninstaller, cleaner, maintenance-tasks, media-tools, dynamic-island, mixer, keep-awake, keyboard-light, screen-brightness, kill-process, port-manager, screen-capture, dock-display-lock, menu-bar-hiding, window-manager, startup-manager]
 
 ### DEC-001 — Escopo fechado em módulos próprios
 
-O hexa contém exatamente: App Updates, Monitor de sistema, Uninstaller, Cleaner + Tarefas de manutenção, Media tools, Dynamic Island, Mixer por app, Keep Awake, Luz do teclado, Brilho de tela, Kill Process + Port Manager, Captura de tela + OCR de tela (com atalhos globais), Dock em uma tela, Ícones da menu bar e Gerenciador de janelas.
+O hexa contém exatamente: App Updates, Monitor de sistema, Uninstaller, Cleaner + Tarefas de manutenção, Media tools, Dynamic Island, Mixer por app, Keep Awake, Luz do teclado, Brilho de tela, Kill Process + Port Manager, Captura de tela + OCR de tela (com atalhos globais), Dock em uma tela, Ícones da menu bar, Gerenciador de janelas e Gerenciador de Inicialização.
+_Alterado 2026-12-17 — era: escopo sem Gerenciador de Inicialização. Motivo: o operador incluiu o gerenciador de inicialização (inventário sob demanda de LaunchAgents/LaunchDaemons com liga/desliga reversível dos itens do usuário) no escopo._
 _Alterado 2026-11-22 — era: escopo sem Gerenciador de janelas. Motivo: o operador incluiu o módulo de Gerenciador de janelas (posicionamento por atalhos, grid visual e arrasto magnético sob demanda) no escopo._
 _Alterado 2026-11-08 — era: escopo sem Dock em uma tela nem Ícones da menu bar. Motivo: o operador confirmou os dois utilitários no escopo._
 _Alterado 2026-10-22 — era: Cleaner, sem Tarefas de manutenção. Motivo: o operador criou as Tarefas de manutenção (flush DNS, purge de memória, snapshots locais, Launch Services, Spotlight e limpeza do Homebrew) e confirmou a inclusão no escopo, ao lado do Cleaner._
@@ -198,3 +199,9 @@ Decisão do operador em 2026-11-25, por delegação ao agente.
 No macOS 27, com "Ícones da menu bar" ligado e a seção oculta recolhida, um clique no relógio da menu bar abre a Central de Notificações e revela os ícones ocultos, que ficam visíveis enquanto a Central estiver aberta e recolhem quando ela fecha. Se a Central fechar por um clique na menu bar fora do relógio, como num ícone que acabou de aparecer, os ícones continuam visíveis e passam a seguir o prazo de DEC-041. O recolhimento pelo fechamento da Central vale só para a revelação causada pelo clique no relógio: a revelação pelo chevron ou pelo atalho segue o prazo de DEC-041, e fechar a Central não a recolhe. Recolher pelo chevron antes de a Central fechar encerra a revelação, e o fechamento posterior não muda nada. Se a Central não abrir, a seção volta a recolher. O motivo é a restrição de visibilidade do macOS 27: ela bloqueia a Central e não há como abri-la sem liberar os ícones por um momento, então a revelação passa a ser deliberada em vez de um piscar.
 
 Decisão do operador em 2026-12-06.
+
+### DEC-054 — Gerenciador de Inicialização sob demanda
+
+O Gerenciador de Inicialização inventaria, sob demanda e sem polling, os LaunchAgents e LaunchDaemons em `~/Library/LaunchAgents`, `/Library/LaunchAgents` e `/Library/LaunchDaemons`, tratando como órfão apenas o item com dois sinais independentes (todos os executáveis ausentes e nenhum dono vivo) e mantendo os casos indecidíveis explícitos. Itens do usuário podem ser desligados e restaurados com reversão (bootout verificado por `launchctl print` e renomear o plist para `.plist.disabled`, com `bootstrap` ao restaurar); itens de sistema são somente leitura na v1 e os itens de login de outros apps seguem gerenciados em Ajustes do Sistema, pois não há API pública para alterná-los. O módulo é opt-in e não entra sozinho na instalação de quem já usa o Hexa (DEC-050), sob o comportamento sob demanda de DEC-002.
+
+Decisão do operador em 2026-12-17.
