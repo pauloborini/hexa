@@ -62,12 +62,13 @@ struct AppPickerView: View {
             TextField(l10n.s.uninstallerPickerSearch, text: $query)
                 .textFieldStyle(.roundedBorder)
                 .font(.hexa(.body))
+                .padding(.horizontal, compact ? HexaTheme.Spacing.s : HexaTheme.Spacing.l)
             appList
             if allowsMultipleSelection {
                 selectionFooter
             }
         }
-        .padding(compact ? HexaTheme.Spacing.s : HexaTheme.Spacing.l)
+        .padding(.vertical, compact ? HexaTheme.Spacing.s : HexaTheme.Spacing.l)
         .frame(width: compact ? nil : 520, height: compact ? nil : 560)
         .onAppear { loadAppsIfNeeded() }
         .fileImporter(isPresented: $isBrowsingApplications,
@@ -93,6 +94,7 @@ struct AppPickerView: View {
             Button(l10n.s.uninstallerCancel, action: onCancel)
                 .controlSize(compact ? .small : .regular)
         }
+        .padding(.horizontal, compact ? HexaTheme.Spacing.s : HexaTheme.Spacing.l)
     }
 
     @ViewBuilder
@@ -114,7 +116,7 @@ struct AppPickerView: View {
             .frame(maxWidth: .infinity)
             .frame(height: compact ? 150 : 360)
         } else {
-            ScrollView {
+            OverlayScrollView {
                 LazyVStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
                     ForEach(apps) { app in
                         let selected = selectedAppIDs.contains(app.id)
@@ -141,6 +143,7 @@ struct AppPickerView: View {
                         )
                     }
                 }
+                .padding(.horizontal, compact ? HexaTheme.Spacing.s : HexaTheme.Spacing.l)
                 .padding(.vertical, HexaTheme.Spacing.xs)
             }
             .frame(height: compact ? 235 : nil)
@@ -160,6 +163,7 @@ struct AppPickerView: View {
             .controlSize(compact ? .small : .regular)
             .disabled(selectedAppIDs.isEmpty)
         }
+        .padding(.horizontal, compact ? HexaTheme.Spacing.s : HexaTheme.Spacing.l)
     }
 
     private func toggleSelection(for app: InstalledApps.InstalledApp) {

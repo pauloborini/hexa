@@ -330,7 +330,7 @@ struct MediaWorkspaceView: View {
                         // Workspace: o container ocupa o espaço disponível e
                         // só rola se o conteúdo exceder.
                         OverlayScrollView {
-                            content.padding(.trailing, 1) // geometria de plataforma (spec §4): gutter do indicador de scroll
+                            content.padding(.horizontal, HexaTheme.Spacing.xxl)
                         }
                         .frame(maxHeight: .infinity)
                     }

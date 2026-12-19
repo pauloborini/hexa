@@ -100,6 +100,7 @@ struct UninstallerView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, HexaTheme.Spacing.xxl)
             .padding(.bottom, HexaTheme.Spacing.pageGap)
         }
         .sheet(isPresented: $showingAppPicker) {
@@ -251,6 +252,7 @@ struct UninstallerView: View {
                 selectionBar
             }
             HairlineDivider()
+                .padding(.horizontal, HexaTheme.Spacing.xxl)
             OverlayScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(AppUninstaller.Category.allCases, id: \.self) { category in
@@ -266,11 +268,12 @@ struct UninstallerView: View {
                         }
                     }
                 }
-                .padding(.horizontal, HexaTheme.Spacing.l)
+                .padding(.horizontal, HexaTheme.Spacing.xxl)
                 .padding(.bottom, HexaTheme.Spacing.pageGap)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             HairlineDivider()
+                .padding(.horizontal, HexaTheme.Spacing.xxl)
             removalNotices
             homebrewStatus
             footer
@@ -287,7 +290,7 @@ struct UninstallerView: View {
         }
         .buttonStyle(.link)
         .font(.hexa(.label))
-        .padding(.horizontal, HexaTheme.Spacing.l)
+        .padding(.horizontal, HexaTheme.Spacing.xxl)
         .padding(.bottom, HexaTheme.Spacing.s)
     }
 
@@ -317,7 +320,8 @@ struct UninstallerView: View {
                            action: { uninstaller.reset() })
                 .disabled(uninstaller.isRemovingWithHomebrew)
         }
-        .padding(HexaTheme.Spacing.l)
+        .padding(.vertical, HexaTheme.Spacing.l)
+        .padding(.horizontal, HexaTheme.Spacing.xxl)
     }
 
     private func row(_ item: AppUninstaller.Leftover) -> some View {
@@ -371,6 +375,7 @@ struct UninstallerView: View {
 
     private var footer: some View {
         HexaResultsFooter(
+            horizontalPadding: HexaTheme.Spacing.xxl,
             secondaryTitle: l10n.s.uninstallerCancel,
             secondaryAction: { uninstaller.reset() },
             secondaryDisabled: uninstaller.isRemovingWithHomebrew,
@@ -410,13 +415,13 @@ struct UninstallerView: View {
         if uninstaller.removalNotices.contains(.systemExtension) {
             HexaStatusNote(message: l10n.s.uninstallerSystemExtensionNote,
                            icon: "exclamationmark.triangle.fill")
-                .padding(.horizontal, HexaTheme.Spacing.l)
+                .padding(.horizontal, HexaTheme.Spacing.xxl)
                 .padding(.vertical, HexaTheme.Spacing.s)
         }
         if uninstaller.removalNotices.contains(.loginItem) {
             HexaStatusNote(message: l10n.s.uninstallerLoginItemNote,
                            icon: "exclamationmark.triangle.fill")
-                .padding(.horizontal, HexaTheme.Spacing.l)
+                .padding(.horizontal, HexaTheme.Spacing.xxl)
                 .padding(.vertical, HexaTheme.Spacing.s)
         }
     }
@@ -437,15 +442,16 @@ struct UninstallerView: View {
                                             onCancel: homebrew.cancelOperation,
                                             onClear: homebrew.clearLog,
                                             onOpenTerminal: homebrew.openTerminalFallback)
-                    .padding(HexaTheme.Spacing.m)
+                    .padding(.vertical, HexaTheme.Spacing.m)
+                    .padding(.horizontal, HexaTheme.Spacing.xxl)
                 if let tap = homebrew.untrustedTap {
                     HomebrewTrustCard(tap: tap)
-                        .padding(.horizontal, HexaTheme.Spacing.m)
+                        .padding(.horizontal, HexaTheme.Spacing.xxl)
                         .padding(.bottom, HexaTheme.Spacing.m)
                 }
                 if let error = uninstaller.errorMessage ?? homebrew.errorMessage, !error.isEmpty {
                     HexaStatusNote(message: error, icon: "exclamationmark.triangle.fill")
-                        .padding(.horizontal, HexaTheme.Spacing.m)
+                        .padding(.horizontal, HexaTheme.Spacing.xxl)
                         .padding(.bottom, HexaTheme.Spacing.m)
                 }
             } else {
@@ -454,7 +460,7 @@ struct UninstallerView: View {
                       hexaIcon: "shippingbox")
                     .font(.hexa(.label))
                     .foregroundStyle(HexaTheme.fgSecondary)
-                    .padding(.horizontal, HexaTheme.Spacing.l)
+                    .padding(.horizontal, HexaTheme.Spacing.xxl)
                     .padding(.vertical, HexaTheme.Spacing.s)
             }
             if uninstaller.homebrewAwaitingTerminal {
@@ -462,10 +468,11 @@ struct UninstallerView: View {
                     uninstaller.continueAfterTerminal()
                 }
                 .buttonStyle(HexaActionButtonStyle())
-                .padding(.horizontal, HexaTheme.Spacing.m)
+                .padding(.horizontal, HexaTheme.Spacing.xxl)
                 .padding(.bottom, HexaTheme.Spacing.m)
             }
             HairlineDivider()
+                .padding(.horizontal, HexaTheme.Spacing.xxl)
         }
     }
 

@@ -225,9 +225,9 @@ struct RecentCapturesWindowView: View {
     var body: some View {
         OverlayScrollView {
             RecentCapturesView(onClose: onClose)
+                .padding(HexaTheme.Spacing.m)
         }
         .frame(maxHeight: 300)
-        .padding(HexaTheme.Spacing.m)
         .frame(width: 440)
         .background(HUDBackdrop(cornerRadius: HexaTheme.Radius.panel, contrast: .high))
         .clipShape(RoundedRectangle(cornerRadius: HexaTheme.Radius.panel, style: .continuous))
