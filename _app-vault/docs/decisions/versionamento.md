@@ -42,3 +42,7 @@ A versão 0.1.0 não contém atualizador. Quem a usa recebe a 0.2.0, primeira ve
 A transição é comprovada com instalação manual sobre uma 0.1.0 com preferências e dados locais preenchidos, conferindo também as permissões. A validação do Sparkle usa feed local em endereço de loopback, nunca uma release pública de teste.
 
 Decisão do operador em 2026-11-16.
+
+### DEC-055 — Semântica de bump na fase 0.x
+
+Na fase `0.x`, o dígito do meio sobe (`0.7.0` para `0.8.0`, com o último dígito zerado) quando a release traz capacidade nova visível ao usuário: módulo novo, funcionalidade nova ou conjunto relevante de melhorias em módulos existentes. O último dígito sobe (`0.7.0` para `0.7.1`) quando a release só corrige defeitos e faz ajustes, sem capacidade nova. O critério é o conteúdo da release, não o tipo do commit isolado nem o tamanho do diff: uma mudança `feat` interna, sem capacidade nova para o usuário, pode entrar em patch. O que conta como capacidade nova relevante, os casos limítrofes e a transição para `1.0.0` são decisão explícita do operador no preparo de cada release. O build inteiro incrementa uma vez por release pública, independente dos três dígitos da versão.
