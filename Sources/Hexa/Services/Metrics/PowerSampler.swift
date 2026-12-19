@@ -70,6 +70,25 @@ final class PowerSampler {
         }
     }
 
+    /// Battery flow in watts (+ charging, - discharging). On Apple silicon
+    /// `BatteryPower` is reported directly (mW) as a magnitude; the flow
+    /// direction comes from the amperage sign, or, with no current reported,
+    /// from being off the adapter. A missing, zero or negative BatteryPower
+    /// falls through to V x I, signed by the amperage (negative while
+    /// discharging).
+    static func batteryFlowWatts(batteryPowerMw: Int?, voltageMv: Int, amperageMa: Int,
+                                 externalConnected: Bool) -> Double? {
+        if let batteryPowerMw, batteryPowerMw > 0 {
+            let discharging = amperageMa < 0 || (amperageMa == 0 && !externalConnected)
+            let watts = Double(batteryPowerMw) / 1000.0
+            return discharging ? -watts : watts
+        }
+        if voltageMv > 0, amperageMa != 0 {
+            return (Double(voltageMv) / 1000.0) * (Double(amperageMa) / 1000.0)
+        }
+        return nil
+    }
+
     /// `refreshMaxCapacity` is true only while a visible surface shows battery
     /// health; otherwise the cached exact value (or the IORegistry ratio) is used.
     func sample(refreshMaxCapacity: Bool = true) -> PowerReading {
@@ -103,19 +122,11 @@ final class PowerSampler {
 
             let voltageMv = (props["Voltage"] as? Int) ?? 0
             let amperageMa = (props["Amperage"] as? Int) ?? (props["InstantAmperage"] as? Int) ?? 0
-            if let batteryPowerMw = batteryInt("BatteryPower", in: props), batteryPowerMw > 0 {
-                // On Apple silicon the battery power is reported directly
-                // (mW) as a magnitude; the flow direction comes from the
-                // amperage sign, or, with no current reported, from being
-                // off the adapter. A missing, zero or negative value falls
-                // through.
-                let discharging = amperageMa < 0 || (amperageMa == 0 && !reading.externalConnected)
-                let watts = Double(batteryPowerMw) / 1000.0
-                reading.batteryWatts = discharging ? -watts : watts
-            } else if voltageMv > 0, amperageMa != 0 {
-                // Power = V x I, signed by the amperage (negative while discharging).
-                reading.batteryWatts = (Double(voltageMv) / 1000.0) * (Double(amperageMa) / 1000.0)
-            }
+            reading.batteryWatts = Self.batteryFlowWatts(
+                batteryPowerMw: batteryInt("BatteryPower", in: props),
+                voltageMv: voltageMv,
+                amperageMa: amperageMa,
+                externalConnected: reading.externalConnected)
 
             if let capacity = props["CurrentCapacity"] as? Int,
                let maxCapacity = props["MaxCapacity"] as? Int, maxCapacity > 0 {
