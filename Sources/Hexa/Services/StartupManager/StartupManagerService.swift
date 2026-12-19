@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 // Copyright (C) 2026 Paulo Borini
 
-import AppKit
+import Combine
 import Darwin
 import Foundation
 
@@ -43,7 +43,7 @@ final class StartupManagerService: ObservableObject {
     @Published private(set) var phase: StartupManagerPhase = .idle
     @Published private(set) var entries: [StartupEntry] = []
     @Published private(set) var unavailableRoots: [String] = []
-    @Published private(set) var completedScans = 0
+    @Published private(set) var statusRefreshRevision = 0
     @Published private(set) var actingID: String?
     @Published var query = ""
     @Published var scopeFilter: StartupScopeFilter = .all
@@ -113,20 +113,41 @@ final class StartupManagerService: ObservableObject {
         } else {
             phase = .failed
         }
-        completedScans += 1
+        statusRefreshRevision += 1
+    }
+
+    private static let systemRoots: [(path: String, domain: StartupItemDomain)] = [
+        ("/Library/LaunchAgents", .systemAgents),
+        ("/Library/LaunchDaemons", .systemDaemons),
+    ]
+
+    private static func systemRoot(matching directory: stat) -> (path: String, domain: StartupItemDomain)? {
+        let protectedRoots = systemRoots + [
+            ("/System/Library/LaunchAgents", .systemAgents),
+            ("/System/Library/LaunchDaemons", .systemDaemons),
+        ]
+        return protectedRoots.first { root in
+            var info = stat()
+            return stat(root.path, &info) == 0 && sameFile(info, directory)
+        }
     }
 
     private static func scanInventory() -> (entries: [StartupEntry], unavailableRoots: [String]) {
         let fm = FileManager.default
         let roots: [(path: String, domain: StartupItemDomain)] = [
-            ("~/Library/LaunchAgents", .userAgents),
-            ("/Library/LaunchAgents", .systemAgents),
-            ("/Library/LaunchDaemons", .systemDaemons),
-        ]
+            ("~/Library/LaunchAgents", .userAgents)
+        ] + systemRoots
         var items: [StartupLaunchItem] = []
         var unavailable: [String] = []
         for root in roots {
             let url = URL(fileURLWithPath: (root.path as NSString).expandingTildeInPath)
+            var domain = root.domain
+            var directory = stat()
+            if domain == .userAgents, stat(url.path, &directory) == 0,
+               let systemRoot = systemRoot(matching: directory) {
+                if systemRoots.contains(where: { $0.path == systemRoot.path }) { continue }
+                domain = systemRoot.domain
+            }
             let children: [URL]
             do {
                 children = try fm.contentsOfDirectory(at: url,
@@ -143,7 +164,7 @@ final class StartupManagerService: ObservableObject {
                 let name = url.lastPathComponent
                 guard name.hasSuffix(".plist") || name.hasSuffix(".plist.disabled"),
                       !isDirectory(url) else { continue }
-                items.append(StartupInventory.item(plistURL: url, domain: root.domain))
+                items.append(StartupInventory.item(plistURL: url, domain: domain))
             }
         }
         guard unavailable.isEmpty else { return ([], unavailable) }
@@ -152,35 +173,33 @@ final class StartupManagerService: ObservableObject {
 
     private static func classify(_ items: [StartupLaunchItem]) -> [StartupEntry] {
         var ownership: CleanerSupport.OwnershipIndex?
+        var ownershipScanComplete = true
         var registrations: [String: Bool] = [:]
         var mountedVolumes: Set<String>?
         return items.map { item in
             let classification = StartupInventory.classification(for: item, executablePresence: { path in
-                var info = stat()
-                if stat(path, &info) == 0 { return .present }
-                guard errno == ENOENT || errno == ENOTDIR else { return .unknown }
-                if path.hasPrefix("/Volumes/"),
-                   let volume = path.split(separator: "/").dropFirst().first {
+                StartupInventory.executablePresence(at: path) { volume in
                     if mountedVolumes == nil {
                         mountedVolumes = Set((FileManager.default.mountedVolumeURLs(
                             includingResourceValuesForKeys: nil, options: []) ?? []).map(\.path))
                     }
-                    guard mountedVolumes?.contains("/Volumes/\(volume)") == true else { return .unknown }
+                    return mountedVolumes?.contains(volume) == true
                 }
-                return .missing
             }, hasLivingOwner: { label in
                 if ownership == nil {
-                    ownership = CleanerSupport.OwnershipIndex(installed: Set(
-                        InstalledApps.installedBundleApplications(excluding: [])
-                            .compactMap { $0.bundleID?.lowercased() }))
+                    let apps = InstalledApps.installedApplications(includeSystemApplications: true) {
+                        ownershipScanComplete = false
+                    }
+                    ownership = CleanerSupport.OwnershipIndex(
+                        installed: Set(apps.compactMap { $0.bundleID?.lowercased() }))
                 }
                 if ownership?.isOwned(label) == true || ownership?.sharesVendorNamespace(label) == true {
                     return true
                 }
-                if let registered = registrations[label] { return registered }
-                let registered = NSWorkspace.shared.urlForApplication(withBundleIdentifier: label) != nil
+                let registered = registrations[label] ?? (InstalledApps.url(for: label) != nil)
                 registrations[label] = registered
-                return registered
+                if registered { return true }
+                return ownershipScanComplete ? false : nil
             })
             return StartupEntry(item: item, classification: classification)
         }
@@ -279,7 +298,10 @@ final class StartupManagerService: ObservableObject {
         lastActionError = nil
         inventoryRevision += 1
         actingID = confirmed.id
-        defer { actingID = nil }
+        defer {
+            actingID = nil
+            statusRefreshRevision += 1
+        }
         let result = await Task.detached(priority: .userInitiated) {
             var observed: StartupJobStatus = .unknown
             let error = operation {
@@ -287,32 +309,31 @@ final class StartupManagerService: ObservableObject {
                 observed = status
                 return status
             }
-            var checkedPaths: Set<String> = []
-            var items: [StartupLaunchItem] = []
-            for url in [source, destination] {
-                if let mode = Self.fileMode(at: url) {
-                    checkedPaths.insert(url.path)
-                    if mode & S_IFMT != S_IFDIR {
-                        items.append(StartupInventory.item(plistURL: url, domain: .userAgents))
-                    }
-                } else if errno == ENOENT || errno == ENOTDIR {
-                    checkedPaths.insert(url.path)
-                }
-            }
-            let completedMove = checkedPaths.count == 2 && items.count == 1 &&
-                items.first?.plistURL == destination && items.first?.identity == identity
-            let current = Self.classify(items).map { entry in
+            // A lookup can find a different spelling on a case-insensitive volume.
+            // The inventory uses the directory's actual names in both volume modes.
+            let inventory = Self.scanInventory()
+            let completedMove = Self.fileMode(at: source) == nil && errno == ENOENT &&
+                StartupInventory.identity(at: destination) == identity
+            return (error: error ?? (completedMove ? nil : .incompleteTransition),
+                    inventory: inventory, observed: observed)
+        }.value
+        unavailableRoots = result.inventory.unavailableRoots
+        if unavailableRoots.isEmpty {
+            let previousEntries = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            entries = result.inventory.entries.map { entry in
                 var entry = entry
-                if entry.item.label == label {
-                    entry.jobStatus = Self.status(observed, for: entry.item)
+                if entry.item.domain == .userAgents, entry.item.label == label,
+                   entry.item.plistURL == source || entry.item.plistURL == destination {
+                    entry.jobStatus = Self.status(result.observed, for: entry.item)
+                } else if let previous = previousEntries[entry.id], previous.item == entry.item {
+                    entry.jobStatus = previous.jobStatus
                 }
                 return entry
             }
-            return (error: error ?? (completedMove ? nil : .incompleteTransition),
-                    checkedPaths: checkedPaths, entries: current)
-        }.value
-        entries = Self.sorted(entries.filter { !result.checkedPaths.contains($0.id) } + result.entries)
-        if result.checkedPaths.count != 2 { phase = .failed }
+            phase = .loaded
+        } else {
+            phase = .failed
+        }
         lastActionError = result.error
     }
 
@@ -324,60 +345,66 @@ final class StartupManagerService: ObservableObject {
     ) -> StartupActionError? {
         let source = plan.sourceURL
         let destination = plan.disabledURL
-        guard fileMode(at: destination) == nil, errno == ENOENT else { return .destinationExists }
-        guard matches(identity, at: source) else { return .identityChanged }
+        guard let directory = openUserDirectory(for: source) else { return .identityChanged }
+        defer { close(directory) }
+        guard isMissing(destination, in: directory) else { return .destinationExists }
+        guard matches(identity, at: source, in: directory) else { return .identityChanged }
 
         let before = inspect()
         let wasLoaded = before.isLoaded(from: source)
         guard wasLoaded || before == .absent else { return .printVerificationFailed }
-        guard matches(identity, at: source) else { return .identityChanged }
         if wasLoaded {
+            guard inspect().isLoaded(from: source) else { return .printVerificationFailed }
+            guard matches(identity, at: source, in: directory) else { return .identityChanged }
             _ = runner(plan.bootoutArguments)
             let after = inspect()
             guard after == .absent else {
                 return recoverRegistration(
-                    at: source, identity: identity, status: after == .unknown ? inspect() : after,
+                    at: source, in: directory, identity: identity, status: after == .unknown ? inspect() : after,
                     after: .printVerificationFailed, inspect: inspect, runner: runner)
             }
         }
 
         let failure: StartupActionError
-        if !matches(identity, at: source) {
-            failure = .identityChanged
-        } else if !move(from: source, to: destination) {
-            failure = .renameFailed
+        if let error = move(from: source, to: destination, identity: identity, in: directory) {
+            guard error != .incompleteTransition else { return error }
+            failure = error
         } else {
-            guard matches(identity, at: destination) else { return .incompleteTransition }
             if inspect() == .absent {
-                return verifiedMove(from: source, to: destination, identity: identity)
+                return verifiedMove(from: source, to: destination, identity: identity, in: directory)
                     ? nil : .incompleteTransition
             }
-            guard moveBack(from: destination, to: source, identity: identity) else {
+            guard move(from: destination, to: source, identity: identity, in: directory) == nil else {
                 return .incompleteTransition
             }
             failure = .printVerificationFailed
         }
 
         guard wasLoaded else { return failure }
-        return recoverRegistration(at: source, identity: identity, status: inspect(),
+        return recoverRegistration(at: source, in: directory, identity: identity, status: inspect(),
                                    after: failure, inspect: inspect, runner: runner)
     }
 
     private static func recoverRegistration(
         at source: URL,
+        in directory: Int32,
         identity: StartupPlistIdentity,
         status: StartupJobStatus,
         after failure: StartupActionError,
         inspect: () -> StartupJobStatus,
         runner: LaunchctlRunner
     ) -> StartupActionError {
-        if status.isLoaded(from: source), matches(identity, at: source) { return failure }
-        guard status == .absent, matches(identity, at: source),
-              let arguments = StartupLaunchctl.bootstrapArguments(plistPath: source.path, uid: getuid()) else {
+        if status.isLoaded(from: source), matches(identity, at: source, in: directory) { return failure }
+        guard status == .absent,
+              let arguments = StartupLaunchctl.bootstrapArguments(plistPath: source.path, uid: getuid()),
+              matches(identity, at: source, in: directory) else {
             return .incompleteTransition
         }
         _ = runner(arguments)
-        return inspect().isLoaded(from: source) ? failure : .incompleteTransition
+        guard inspect().isLoaded(from: source), matches(identity, at: source, in: directory) else {
+            return .incompleteTransition
+        }
+        return failure
     }
 
     private static func performRestore(
@@ -390,60 +417,110 @@ final class StartupManagerService: ObservableObject {
     ) -> StartupActionError? {
         let source = plan.sourceURL
         let destination = plan.restoredURL
-        guard fileMode(at: destination) == nil, errno == ENOENT else { return .destinationExists }
-        guard matches(identity, at: source) else { return .identityChanged }
+        guard let directory = openUserDirectory(for: source) else { return .identityChanged }
+        defer { close(directory) }
+        guard isMissing(destination, in: directory) else { return .destinationExists }
+        guard matches(identity, at: source, in: directory) else { return .identityChanged }
         guard inspect() == .absent else { return .printVerificationFailed }
-        guard matches(identity, at: source) else { return .identityChanged }
-        guard let arguments = StartupLaunchctl.bootstrapArguments(plistPath: destination.path, uid: getuid()),
-              move(from: source, to: destination) else { return .renameFailed }
-        guard matches(identity, at: destination) else { return .incompleteTransition }
+        guard let arguments = StartupLaunchctl.bootstrapArguments(plistPath: destination.path, uid: getuid()) else {
+            return .renameFailed
+        }
+        if let error = move(from: source, to: destination, identity: identity, in: directory) { return error }
 
-        _ = runner(arguments)
         var status = inspect()
         var blockedByPreferences = false
         if status == .absent {
-            let preferences = runner(["print-disabled", "gui/\(getuid())"])
-            blockedByPreferences = preferences.status == 0 &&
-                StartupLaunchctl.isDisabled(label: label, plistDefault: plistDefault, in: preferences.output) == true
+            guard matches(identity, at: destination, in: directory) else { return .incompleteTransition }
+            _ = runner(arguments)
             status = inspect()
+            if status == .absent {
+                let preferences = runner(["print-disabled", "gui/\(getuid())"])
+                blockedByPreferences = preferences.status == 0 &&
+                    StartupLaunchctl.isDisabled(label: label, plistDefault: plistDefault, in: preferences.output) == true
+                status = inspect()
+            }
         }
         if status.isLoaded(from: destination) || (blockedByPreferences && status == .absent) {
-            return verifiedMove(from: source, to: destination, identity: identity)
+            return verifiedMove(from: source, to: destination, identity: identity, in: directory)
                 ? nil : .incompleteTransition
         }
         let safeToRevert: Bool
         switch status {
         case .absent: safeToRevert = true
         case .loaded(let details):
-            safeToRevert = details.plistPath?.hasPrefix("/") == true && !status.isLoaded(from: destination)
+            guard let path = details.plistPath, path.hasPrefix("/") else { return .incompleteTransition }
+            var registered = stat()
+            guard stat(path, &registered) == 0 else { return .incompleteTransition }
+            safeToRevert = registered.st_dev != identity.device || registered.st_ino != identity.inode
         case .unknown: safeToRevert = false
         }
         guard safeToRevert,
-              moveBack(from: destination, to: source, identity: identity) else {
+              move(from: destination, to: source, identity: identity, in: directory) == nil else {
             return .incompleteTransition
         }
         return .bootstrapFailed
     }
 
-    private static func matches(_ identity: StartupPlistIdentity, at url: URL) -> Bool {
-        // The parent may be a symlinked folder (dotfiles setups): stat
-        // follows it, while identity(at:) still lstats the final file.
-        var parent = stat()
-        guard stat(url.deletingLastPathComponent().path, &parent) == 0,
-              parent.st_mode & S_IFMT == S_IFDIR else { return false }
-        return StartupInventory.identity(at: url) == identity
+    private static func openUserDirectory(for url: URL) -> Int32? {
+        let descriptor = open(url.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        var directory = stat()
+        guard fstat(descriptor, &directory) == 0, systemRoot(matching: directory) == nil else {
+            close(descriptor)
+            return nil
+        }
+        return descriptor
     }
 
-    private static func move(from source: URL, to destination: URL) -> Bool {
-        renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0
+    private static func matches(_ identity: StartupPlistIdentity, at url: URL, in directory: Int32) -> Bool {
+        var opened = stat()
+        var current = stat()
+        guard fstat(directory, &opened) == 0,
+              stat(url.deletingLastPathComponent().path, &current) == 0, sameFile(opened, current),
+              StartupInventory.identity(at: url) == identity,
+              let file = fileInfo(at: url, in: directory),
+              file.st_dev == identity.device, file.st_ino == identity.inode else { return false }
+        return true
     }
 
-    private static func verifiedMove(from source: URL, to destination: URL, identity: StartupPlistIdentity) -> Bool {
-        matches(identity, at: destination) && fileMode(at: source) == nil && errno == ENOENT
+    private static func move(
+        from source: URL, to destination: URL, identity: StartupPlistIdentity, in directory: Int32
+    ) -> StartupActionError? {
+        guard matches(identity, at: source, in: directory) else { return .identityChanged }
+        let flags = UInt32(RENAME_EXCL)
+        guard renameatx_np(directory, source.lastPathComponent, directory, destination.lastPathComponent, flags) == 0
+        else { return errno == EEXIST ? .destinationExists : .renameFailed }
+        guard let moved = fileInfo(at: destination, in: directory) else { return .incompleteTransition }
+        if verifiedMove(from: source, to: destination, identity: identity, in: directory) { return nil }
+
+        // Darwin offers no rename conditional on an inode. Compensate only while
+        // the observed entry is still in place and the original name is free.
+        guard isMissing(source, in: directory),
+              let current = fileInfo(at: destination, in: directory), sameFile(moved, current),
+              renameatx_np(directory, destination.lastPathComponent, directory, source.lastPathComponent, flags) == 0,
+              let returned = fileInfo(at: source, in: directory), sameFile(moved, returned),
+              isMissing(destination, in: directory) else { return .incompleteTransition }
+        return .identityChanged
     }
 
-    private static func moveBack(from source: URL, to destination: URL, identity: StartupPlistIdentity) -> Bool {
-        matches(identity, at: source) && move(from: source, to: destination) && matches(identity, at: destination)
+    private static func verifiedMove(
+        from source: URL, to destination: URL, identity: StartupPlistIdentity, in directory: Int32
+    ) -> Bool {
+        matches(identity, at: destination, in: directory) && isMissing(source, in: directory)
+    }
+
+    private static func isMissing(_ url: URL, in directory: Int32) -> Bool {
+        fileInfo(at: url, in: directory) == nil && errno == ENOENT
+    }
+
+    private static func fileInfo(at url: URL, in directory: Int32) -> stat? {
+        var info = stat()
+        guard fstatat(directory, url.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return nil }
+        return info
+    }
+
+    private static func sameFile(_ lhs: stat, _ rhs: stat) -> Bool {
+        lhs.st_dev == rhs.st_dev && lhs.st_ino == rhs.st_ino
     }
 
     private static func fileMode(at url: URL) -> mode_t? {

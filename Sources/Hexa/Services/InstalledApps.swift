@@ -3,6 +3,7 @@
 // Copyright (C) 2026 Paulo Borini
 
 import AppKit
+import Darwin
 
 /// Small lookups for resolving a bundle identifier to a human name and icon,
 /// and for listing apps the user might pick. Shared by the auto-quit exception
@@ -88,27 +89,48 @@ enum InstalledApps {
     }
 
     static func installedApplications(includeSystemApplications: Bool = false,
-                                      spotlightPaths: [String] = []) -> [InstalledApp] {
+                                      spotlightPaths: [String] = [],
+                                      onEnumerationError: (() -> Void)? = nil) -> [InstalledApp] {
         let fm = FileManager.default
+        let userApplications = URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent("Applications", isDirectory: true)
         var roots = [
             URL(fileURLWithPath: "/Applications", isDirectory: true),
-            URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Applications", isDirectory: true),
+            userApplications,
         ]
         if includeSystemApplications {
             roots.append(URL(fileURLWithPath: "/System/Applications", isDirectory: true))
         }
         let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey]
+        let errorHandler: ((URL, Error) -> Bool)? = onEnumerationError.map { report in
+            { _, _ in
+                report()
+                return true
+            }
+        }
         var seen = Set<String>()
         var apps: [InstalledApp] = []
 
-        for root in roots where fm.fileExists(atPath: root.path) {
+        for root in roots {
+            guard fm.fileExists(atPath: root.path) else {
+                if let onEnumerationError {
+                    // The home folder is optional, but a dangling link or an access failure is not an empty folder.
+                    var info = stat()
+                    if root != userApplications || lstat(root.path, &info) == 0 || errno != ENOENT {
+                        onEnumerationError()
+                    }
+                }
+                continue
+            }
             // Hidden entries are deliberately NOT skipped: the browser that
             // ships with macOS lives on the system volume and is exposed in
             // /Applications as a hidden symlink, so skipping them left it out
             // of every picker. Only bundles ending in .app are taken anyway.
             guard let enumerator = fm.enumerator(at: root,
                                                 includingPropertiesForKeys: keys,
-                                                options: [.skipsPackageDescendants]) else {
+                                                options: [.skipsPackageDescendants],
+                                                errorHandler: errorHandler) else {
+                onEnumerationError?()
                 continue
             }
             for case let url as URL in enumerator {
@@ -119,7 +141,13 @@ enum InstalledApps {
                 let isSystemApp = isSystemApplication(at: url)
                 guard includeSystemApplications || !isSystemApp else { continue }
                 guard seen.insert(resolved.standardizedFileURL.path).inserted else { continue }
-                apps.append(app(at: url, fileManager: fm))
+                let application = app(at: url, fileManager: fm)
+                if let onEnumerationError, application.bundleID == nil,
+                   access(url.appendingPathComponent("Contents/Info.plist").path, R_OK) != 0,
+                   errno != ENOENT {
+                    onEnumerationError()
+                }
+                apps.append(application)
             }
         }
 

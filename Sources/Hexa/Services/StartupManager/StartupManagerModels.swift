@@ -155,7 +155,7 @@ enum StartupInventory {
     /// The owner is consulted only once every executable is confirmed missing.
     static func classification(for item: StartupLaunchItem,
                                executablePresence: (String) -> StartupExecutablePresence,
-                               hasLivingOwner: (String) -> Bool) -> StartupClassification {
+                               hasLivingOwner: (String) -> Bool?) -> StartupClassification {
         if item.parseFailed { return .undecidable }
         guard let label = item.label,
               !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -167,7 +167,52 @@ enum StartupInventory {
         let presence = item.executables.map(executablePresence)
         if presence.contains(.unknown) { return .undecidable }
         if presence.contains(.present) { return .normal }
-        return hasLivingOwner(label) ? .normal : .orphan
+        guard let hasOwner = hasLivingOwner(label) else { return .undecidable }
+        return hasOwner ? .normal : .orphan
+    }
+
+    static func executablePresence(at path: String,
+                                   isVolumeMounted: (String) -> Bool) -> StartupExecutablePresence {
+        var info = stat()
+        if stat(path, &info) == 0 { return .present }
+        guard errno == ENOENT || errno == ENOTDIR else { return .unknown }
+
+        // A failed stat does not say whether an ancestor or the executable itself
+        // was a symlink crossing into an unmounted volume.
+        var pending = Array(path.split(separator: "/").reversed())
+        var resolved: [Substring] = []
+        var followedLinks = 0
+        while let component = pending.popLast() {
+            if component == "." { continue }
+            if component == ".." {
+                _ = resolved.popLast()
+                continue
+            }
+            let candidate = "/" + (resolved + [component]).joined(separator: "/")
+            if resolved.last?.lowercased() == "volumes" {
+                var volumes = stat()
+                let parent = "/" + resolved.joined(separator: "/")
+                guard stat("/Volumes", &volumes) == 0, stat(parent, &info) == 0 else { return .unknown }
+                if volumes.st_dev == info.st_dev, volumes.st_ino == info.st_ino,
+                   !isVolumeMounted("/Volumes/\(component)") { return .unknown }
+            }
+            guard lstat(candidate, &info) == 0 else {
+                return errno == ENOENT || errno == ENOTDIR ? .missing : .unknown
+            }
+            if info.st_mode & S_IFMT == S_IFLNK {
+                guard followedLinks < 32,
+                      let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: candidate) else {
+                    return .unknown
+                }
+                followedLinks += 1
+                if destination.hasPrefix("/") { resolved.removeAll() }
+                pending.append(contentsOf: destination.split(separator: "/").reversed())
+            } else {
+                guard pending.isEmpty || info.st_mode & S_IFMT == S_IFDIR else { return .missing }
+                resolved.append(component)
+            }
+        }
+        return .unknown
     }
 
     private static func executablePaths(in plist: [String: Any]) -> [String] {

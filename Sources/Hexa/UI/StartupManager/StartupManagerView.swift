@@ -141,13 +141,7 @@ struct StartupManagerView: View {
 
     @ViewBuilder
     private var content: some View {
-        if service.phase == .failed {
-            if service.entries.isEmpty {
-                loadFailureState
-            } else {
-                list
-            }
-        } else if service.entries.isEmpty {
+        if service.entries.isEmpty {
             switch service.phase {
             case .scanning, .idle:
                 HexaBusyState(variant: .workspace, message: strings.scanningMessage)
@@ -283,7 +277,7 @@ struct StartupManagerView: View {
                     .truncationMode(.middle)
             } content: {
                 detail(for: entry)
-                    .task(id: service.completedScans) {
+                    .task(id: service.statusRefreshRevision) {
                         guard entry.item.domain == .userAgents else { return }
                         await service.refreshStatus(for: entry.id)
                     }
@@ -340,7 +334,7 @@ struct StartupManagerView: View {
                 }
                 .disabled(!service.canChangeInventory)
             }
-            Button(strings.revealInFinder) {
+            HexaAccessButton(icon: "folder", title: strings.revealInFinder) {
                 NSWorkspace.shared.activateFileViewerSelecting([entry.item.plistURL])
             }
         }
@@ -431,7 +425,7 @@ struct StartupManagerView: View {
     // MARK: Footer
 
     private var footer: some View {
-        HStack(alignment: .top, spacing: HexaTheme.Spacing.s) {
+        VStack(alignment: .leading, spacing: HexaTheme.Spacing.s) {
             HexaStatusNote(message: strings.nativeLoginItemsNote, icon: nil, tone: .neutral)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HexaAccessButton(icon: "gearshape", title: strings.openNativeLoginItems) {
@@ -441,7 +435,8 @@ struct StartupManagerView: View {
             .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, HexaTheme.Spacing.l)
-        .padding(.vertical, HexaTheme.Spacing.s)
+        .padding(.top, HexaTheme.Spacing.s)
+        .padding(.bottom, HexaTheme.Spacing.l)
     }
 
     // MARK: Confirmation

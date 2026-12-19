@@ -62,9 +62,11 @@ enum StartupLaunchctl {
         guard let start = lines.firstIndex(of: "disabled services = {"),
               let end = lines[(start + 1)...].firstIndex(of: "}") else { return nil }
         let key = "\"\(label)\""
-        for entry in lines[(start + 1)..<end] {
-            guard let separator = entry.range(of: "=>"),
-                  entry[..<separator.lowerBound].trimmingCharacters(in: .whitespaces) == key else { continue }
+        for entry in lines[(start + 1)..<end] where !entry.isEmpty {
+            guard let separator = entry.range(of: "=>") else { return nil }
+            let entryKey = entry[..<separator.lowerBound].trimmingCharacters(in: .whitespaces)
+            guard entryKey.first == "\"", entryKey.last == "\"" else { return nil }
+            guard entryKey == key else { continue }
             switch entry[separator.upperBound...].trimmingCharacters(in: .whitespaces) {
             case "disabled", "true": return true
             case "enabled", "false": return false
@@ -87,13 +89,17 @@ enum StartupLaunchctl {
         return .unknown
     }
 
-    /// Reads the plist origin, state, pid and last exit code from `launchctl print`
-    /// output. Lines match after trimming whitespace; a non-numeric
-    /// pid or exit code leaves that field nil. Never fails: unknown
-    /// output yields an all-nil status.
+    /// Reads service fields without interpreting nested values as job status.
     static func parsePrintOutput(_ text: String) -> StartupPrintStatus {
+        let lines = text.split(whereSeparator: \.isNewline)
+        let firstLine = lines.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        let isJobBlock = firstLine?.trimmingCharacters(in: .whitespaces).hasSuffix(" = {") == true
         var status = StartupPrintStatus()
-        for rawLine in text.components(separatedBy: .newlines) {
+        for rawLine in lines {
+            if isJobBlock {
+                if rawLine == "}" { break }
+                guard rawLine.hasPrefix("\t"), rawLine.dropFirst().first?.isWhitespace == false else { continue }
+            }
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             if rawLine.hasPrefix("\tpath = "), status.plistPath == nil {
                 let value = String(rawLine.dropFirst("\tpath = ".count))
