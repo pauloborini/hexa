@@ -3,6 +3,143 @@
 
 # Changelog
 
+## [0.8.1] - 2026-12-19
+
+<!-- locale: en-US -->
+### Cleaner
+- Settings now has an Add items button in the ignore list: pick files or folders in the chooser and they stay out of future scans.
+- Apple account session caches (akd, appleaccountd and amsaccountsd) are no longer offered for cleanup, since removing them could sign you out of your Xcode accounts.
+- The Cleaner settings screen now uses the standard scroll indicator at the screen edge.
+
+### Interface
+- Tool panels and result footers now share consistent horizontal padding.
+
+<!-- locale: pt-BR -->
+### Limpador
+- Os ajustes agora têm um botão Adicionar itens na lista de ignorados: escolha arquivos ou pastas no seletor e eles ficam fora das próximas varreduras.
+- Os caches de sessão da conta Apple (akd, appleaccountd e amsaccountsd) não são mais oferecidos na limpeza, porque removê-los podia desconectar suas contas do Xcode.
+- A tela de ajustes do Limpador passou a usar o indicador de rolagem padrão, na borda da tela.
+
+### Interface
+- Os painéis de ferramentas e os rodapés de resultados agora usam padding horizontal consistente.
+
+<!-- locale: tr -->
+### Temizleyici
+- Ayarlarda yoksayılanlar listesine Öğe ekle düğmesi eklendi: seçicide dosya veya klasörleri seçin, ilerideki taramalarda atlanırlar.
+- Apple hesap oturumu önbellekleri (akd, appleaccountd, amsaccountsd) artık temizlikte önerilmiyor; kaldırılmaları Xcode hesaplarınızın oturumunu kapatabiliyordu.
+- Temizleyici ayar ekranı artık standart kenar kaydırma göstergesini kullanıyor.
+
+### Arayüz
+- Araç panelleri ve sonuç altbilgileri artık tutarlı yatay boşluk kullanıyor.
+
+<!-- locale: ru -->
+### Очистка
+- В настройках списка игнорирования появилась кнопка «Добавить элементы»: выберите файлы или папки, и они будут пропускаться в следующих проверках.
+- Кэши сеанса Apple ID (akd, appleaccountd, amsaccountsd) больше не предлагаются к очистке: их удаление могло завершить сеанс ваших аккаунтов Xcode.
+- Экран настроек Очистки теперь использует стандартный индикатор прокрутки у края.
+
+### Интерфейс
+- Панели инструментов и подвалы результатов теперь используют единые горизонтальные отступы.
+
+<!-- locale: es -->
+### Limpiador
+- Los ajustes ahora incluyen un botón Agregar elementos en la lista de ignorados: elija archivos o carpetas en el selector y quedarán fuera de futuros análisis.
+- Las cachés de sesión de la cuenta de Apple (akd, appleaccountd y amsaccountsd) ya no se ofrecen en la limpieza, porque eliminarlas podía cerrar su sesión en las cuentas de Xcode.
+- La pantalla de ajustes del Limpiador ahora usa el indicador de desplazamiento estándar en el borde.
+
+### Interfaz
+- Los paneles de herramientas y los pies de resultados ahora comparten un relleno horizontal consistente.
+
+<!-- locale: sk -->
+### Čistič
+- Nastavenia teraz majú v zozname ignorovaných tlačidlo Pridať položky: vyberte súbory alebo priečinky vo výbere a budú preskakované v budúcich skenoch.
+- Vyrovnávacie pamäte relácie účtu Apple (akd, appleaccountd, amsaccountsd) sa už neponúkajú na čistenie, pretože ich odstránenie mohlo odhlásiť vaše účty Xcode.
+- Obrazovka nastavení Čističa teraz používa štandardný indikátor rolovania na okraji.
+
+### Rozhranie
+- Panely nástrojov a päty výsledkov teraz používajú konzistentné horizontálne odsadenie.
+
+<!-- locale: de -->
+### Bereinigung
+- Die Einstellungen haben jetzt eine Schaltfläche Elemente hinzufügen in der Ignorierliste: Wählen Sie Dateien oder Ordner aus, und sie werden in künftigen Scans übersprungen.
+- Sitzungs-Caches des Apple-Kontos (akd, appleaccountd, amsaccountsd) werden nicht mehr zur Bereinigung angeboten, da ihr Entfernen Ihre Xcode-Konten abmelden konnte.
+- Der Einstellungsbildschirm der Bereinigung verwendet jetzt den standardmäßigen Scroll-Indikator am Rand.
+
+### Oberfläche
+- Werkzeugpanels und Ergebnis-Fußzeilen verwenden jetzt einen konsistenten horizontalen Innenabstand.
+
+<!-- locale: fr -->
+### Nettoyage
+- Les réglages ont maintenant un bouton Ajouter des éléments dans la liste d’exclusions : choisissez des fichiers ou des dossiers, ils seront ignorés lors des prochaines analyses.
+- Les caches de session du compte Apple (akd, appleaccountd, amsaccountsd) ne sont plus proposés au nettoyage, car leur suppression pouvait vous déconnecter de vos comptes Xcode.
+- L’écran de réglages du Nettoyage utilise maintenant l’indicateur de défilement standard au bord.
+
+### Interface
+- Les panneaux d’outils et les pieds de résultats partagent maintenant un remplissage horizontal cohérent.
+
+<!-- locale: it -->
+### Pulizia
+- Le impostazioni ora hanno un pulsante Aggiungi elementi nell’elenco ignorati: scegli file o cartelle nel selettore e verranno saltati nelle scansioni future.
+- Le cache di sessione dell’account Apple (akd, appleaccountd, amsaccountsd) non vengono più proposte per la pulizia, perché rimuoverle poteva disconnettere i tuoi account Xcode.
+- La schermata delle impostazioni di Pulizia ora usa l’indicatore standard di scorrimento sul bordo.
+
+### Interfaccia
+- I pannelli degli strumenti e i piè di pagina dei risultati ora condividono un padding orizzontale coerente.
+
+<!-- locale: ja -->
+### クリーナー
+- 設定の除外リストに「項目を追加」ボタンが追加されました。選択ダイアログでファイルやフォルダを選ぶと、今後のスキャンでスキップされます。
+- Appleアカウントのセッションキャッシュ（akd、appleaccountd、amsaccountsd）は、削除するとXcodeアカウントからサインアウトされる可能性があるため、クリーニングの対象から外れました。
+- クリーナーの設定画面は、画面端の標準スクロールインジケータを使うようになりました。
+
+### インターフェース
+- ツールパネルと結果フッターの水平パディングが統一されました。
+
+<!-- locale: ko -->
+### 클리너
+- 설정의 제외 목록에 항목 추가 버튼이 생겼습니다. 선택 대화상자에서 파일이나 폴더를 고르면 이후 검사에서 제외됩니다.
+- Apple 계정 세션 캐시(akd, appleaccountd, amsaccountsd)는 삭제하면 Xcode 계정에서 로그아웃될 수 있어 이제 정리 대상으로 제안되지 않습니다.
+- 클리너 설정 화면이 이제 화면 가장자리의 표준 스크롤 표시기를 사용합니다.
+
+### 인터페이스
+- 도구 패널과 결과 푸터의 가로 패딩이 일관되게 적용됩니다.
+
+<!-- locale: uk -->
+### Очищення
+- У налаштуваннях списку ігнорування з’явилася кнопка «Додати елементи»: виберіть файли або папки, і вони пропускатимуться в наступних перевірках.
+- Кеші сесії облікового запису Apple (akd, appleaccountd, amsaccountsd) більше не пропонуються до очищення, оскільки їхнє видалення могло вийти з ваших облікових записів Xcode.
+- Екран налаштувань Очищення тепер використовує стандартний індикатор прокручування біля краю.
+
+### Інтерфейс
+- Панелі інструментів і підвали результатів тепер мають узгоджені горизонтальні відступи.
+
+<!-- locale: zh-Hans -->
+### 清理工具
+- 设置中的忽略列表现在有“添加项目”按钮：在选择器中选取文件或文件夹，它们将在后续扫描中跳过。
+- Apple 帐户会话缓存（akd、appleaccountd、amsaccountsd）不再作为清理候选，因为删除它们可能导致 Xcode 帐户退出登录。
+- 清理工具设置界面现在使用屏幕边缘的标准滚动指示器。
+
+### 界面
+- 工具面板和结果页脚现在使用一致的水平内边距。
+
+<!-- locale: zh-TW -->
+### 清理工具
+- 設定中的忽略清單現在有「新增項目」按鈕：在選擇器中選取檔案或資料夾，它們將在後續掃描中略過。
+- Apple 帳戶工作階段快取（akd、appleaccountd、amsaccountsd）不再列為清理候選，因為刪除它們可能導致 Xcode 帳戶登出。
+- 清理工具設定畫面現在使用畫面邊緣的標準捲動指示器。
+
+### 界面
+- 工具面板和結果頁腳現在使用一致的水平內邊距。
+
+<!-- locale: zh-HK -->
+### 清理工具
+- 設定中的忽略清單現有「新增項目」按鈕：在選擇器中選取檔案或資料夾，它們將在後續掃描中略過。
+- Apple 帳戶工作階段快取（akd、appleaccountd、amsaccountsd）不再列為清理候選，因為刪除它們可能導致 Xcode 帳戶登出。
+- 清理工具設定畫面現使用畫面邊緣的標準捲動指示器。
+
+### 界面
+- 工具面板和結果頁腳現使用一致的水平內邊距。
+
 ## [0.8.0] - 2026-12-19
 
 <!-- locale: en-US -->
