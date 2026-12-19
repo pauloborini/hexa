@@ -611,16 +611,16 @@ struct FeatureWorkspaceView: View {
             case .brightness: scroll { BrightnessSection(collapsible: false) }
             case .fanControl: scroll { FanControlSection(collapsible: false) }
             case .connectedDevices: scroll { MetricDetailView(kind: .connectedDevices) }
-            case .cleaner: CleanerView(settingsMode: state.featureSettingsMode).padding(.horizontal, HexaTheme.Spacing.xxl)
+            case .cleaner: CleanerView(settingsMode: state.featureSettingsMode)
             case .maintenanceTasks: MaintenanceTasksView()
-            case .uninstaller: UninstallerView().padding(.horizontal, HexaTheme.Spacing.xxl)
-            case .killProcess: KillProcessView().padding(.horizontal, HexaTheme.Spacing.xxl)
-            case .portManager: PortManagerView().padding(.horizontal, HexaTheme.Spacing.xxl)
-            case .startupManager: StartupManagerView().padding(.horizontal, HexaTheme.Spacing.xxl)
+            case .uninstaller: UninstallerView()
+            case .killProcess: KillProcessView()
+            case .portManager: PortManagerView()
+            case .startupManager: StartupManagerView()
             case .dockDisplayLock: DockDisplayLockView()
             case .menuBarHiding: MenuBarHidingView()
             case .windowManager: WindowManagerView(settingsMode: state.featureSettingsMode)
-            case .mediaTools: MediaWorkspaceView(compact: false, toolPickerHoisted: true).padding(.horizontal, HexaTheme.Spacing.xxl)
+            case .mediaTools: MediaWorkspaceView(compact: false, toolPickerHoisted: true)
             case .appUpdates:
                 if state.featureSettingsMode {
                     AppUpdatesSettings(embedded: true)
