@@ -122,6 +122,7 @@ struct CleanerView: View {
             OverlayScrollView {
                 view
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, HexaTheme.Spacing.xxl)
                     .padding(.bottom, HexaTheme.Spacing.pageGap)
             }
         }
@@ -254,7 +255,7 @@ struct CleanerView: View {
     // MARK: Settings Mode
 
     private var settingsContent: some View {
-        ScrollView {
+        OverlayScrollView {
             VStack(alignment: .leading, spacing: HexaTheme.Spacing.l) {
                 scheduleSection
                 screenshotsSection
@@ -263,10 +264,14 @@ struct CleanerView: View {
                 CleanerIgnoreListSettingsSection(
                     paths: cleaner.ignoredPaths,
                     onRestore: { cleaner.unignore(path: $0) },
-                    onClear: { cleaner.clearIgnoredPaths() }
+                    onClear: { cleaner.clearIgnoredPaths() },
+                    onAddItems: { urls in
+                        urls.forEach { cleaner.ignore(url: $0) }
+                    }
                 )
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, HexaTheme.Spacing.xxl)
             .padding(.bottom, HexaTheme.Spacing.pageGap)
         }
         .onAppear {
@@ -932,6 +937,7 @@ struct CleanerView: View {
         VStack(spacing: 0) {
             resultsHeader
             HairlineDivider()
+                .padding(.horizontal, compact ? 0 : HexaTheme.Spacing.xxl)
             OverlayScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if cleaner.items.isEmpty && !cleaner.browserAccessPending {
@@ -961,7 +967,7 @@ struct CleanerView: View {
                         .padding(.bottom, HexaTheme.Spacing.s)
                     spaceInventorySection
                 }
-                .padding(.horizontal, HexaTheme.Spacing.l)
+                .padding(.horizontal, compact ? HexaTheme.Spacing.l : HexaTheme.Spacing.xxl)
                 .padding(.bottom, HexaTheme.Spacing.pageGap)
             }
             // The LazyVStack paints no background, so the panel keeps its
@@ -970,6 +976,7 @@ struct CleanerView: View {
             .frame(maxWidth: .infinity, minHeight: compact ? 280 : 0, maxHeight: .infinity)
             if !cleaner.items.isEmpty {
                 HairlineDivider()
+                    .padding(.horizontal, compact ? 0 : HexaTheme.Spacing.xxl)
                 resultsFooter
             }
         }
@@ -988,7 +995,8 @@ struct CleanerView: View {
                            variant: .regular,
                            action: { cleaner.reset() })
         }
-        .padding(compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.l)
+        .padding(.vertical, compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.l)
+        .padding(.horizontal, compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.xxl)
     }
 
     @ViewBuilder
@@ -1455,6 +1463,7 @@ struct CleanerView: View {
         VStack(spacing: 0) {
             spaceMapHeader
             HairlineDivider()
+                .padding(.horizontal, compact ? 0 : HexaTheme.Spacing.xxl)
             OverlayScrollView {
                 Group {
                     if !cleaner.spaceMapStack.isEmpty || cleaner.spaceDrilldownIsComputing {
@@ -1464,7 +1473,7 @@ struct CleanerView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, HexaTheme.Spacing.l)
+                .padding(.horizontal, compact ? HexaTheme.Spacing.l : HexaTheme.Spacing.xxl)
                 .padding(.top, HexaTheme.Spacing.m)
                 .padding(.bottom, HexaTheme.Spacing.pageGap)
             }
@@ -1479,7 +1488,8 @@ struct CleanerView: View {
             Button(l10n.s.largeFilesBackToStart) { closeSpaceMap() }
                 .buttonStyle(HexaActionButtonStyle())
         }
-        .padding(compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.l)
+        .padding(.vertical, compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.l)
+        .padding(.horizontal, compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.xxl)
     }
 
     /// Opens the map and nothing else: no measurement starts on open.
@@ -1524,17 +1534,19 @@ struct CleanerView: View {
         VStack(spacing: 0) {
             largeFilesHeader
             HairlineDivider()
+                .padding(.horizontal, compact ? 0 : HexaTheme.Spacing.xxl)
             OverlayScrollView {
                 LazyVStack(alignment: .leading, spacing: HexaTheme.Spacing.s) {
                     largeFilesSearchControl
                     largeFilesStates
                 }
-                .padding(.horizontal, HexaTheme.Spacing.l)
+                .padding(.horizontal, compact ? HexaTheme.Spacing.l : HexaTheme.Spacing.xxl)
                 .padding(.top, HexaTheme.Spacing.m)
                 .padding(.bottom, HexaTheme.Spacing.pageGap)
             }
             .frame(maxWidth: .infinity, minHeight: compact ? 280 : 0, maxHeight: .infinity)
             HairlineDivider()
+                .padding(.horizontal, compact ? 0 : HexaTheme.Spacing.xxl)
             largeFilesFooter
         }
         .alert(l10n.s.largeFilesConfirmTitle, isPresented: $confirmingLargeFilesRemoval) {
@@ -1556,7 +1568,8 @@ struct CleanerView: View {
             Button(largeFilesBackTitle) { closeLargeFiles() }
                 .buttonStyle(HexaActionButtonStyle())
         }
-        .padding(compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.l)
+        .padding(.vertical, compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.l)
+        .padding(.horizontal, compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.xxl)
     }
 
     private var largeFilesBackTitle: String {
@@ -1806,6 +1819,7 @@ struct CleanerView: View {
     private var largeFilesFooter: some View {
         HexaResultsFooter(
             contentPadding: compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.l,
+            horizontalPadding: compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.xxl,
             primaryTitle: l10n.s.largeFilesRemove,
             primaryAction: {
                 largeFilesPendingConfirmation = largeFilesMarkedCandidates
@@ -1933,6 +1947,7 @@ struct CleanerView: View {
     private var resultsFooter: some View {
         HexaResultsFooter(
             contentPadding: compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.l,
+            horizontalPadding: compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.xxl,
             secondaryTitle: l10n.s.uninstallerCancel,
             secondaryAction: { cleaner.reset() },
             primaryTitle: String(format: l10n.s.cleanerCleanSizeFormat,

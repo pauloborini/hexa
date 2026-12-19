@@ -25,6 +25,7 @@ struct PortManagerView: View {
         VStack(spacing: 0) {
             header
             HairlineDivider()
+                .padding(.horizontal, HexaTheme.Spacing.xxl)
             // A failed snapshot keeps the previous rows, so the page says the
             // list is stale instead of silently showing older data.
             if service.refreshFailed && !service.entries.isEmpty {
@@ -49,7 +50,7 @@ struct PortManagerView: View {
                     LazyVStack(spacing: 0) {
                         ForEach(service.filteredEntries) { entry in portRow(entry) }
                     }
-                    .padding(.horizontal, HexaTheme.Spacing.l)
+                    .padding(.horizontal, HexaTheme.Spacing.xxl)
                     .padding(.bottom, HexaTheme.Spacing.pageGap)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -118,7 +119,7 @@ struct PortManagerView: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
-        .padding(.horizontal, HexaTheme.Spacing.l)
+        .padding(.horizontal, HexaTheme.Spacing.xxl)
         .padding(.top, HexaTheme.Spacing.l)
         .padding(.bottom, HexaTheme.Spacing.s)
     }
@@ -145,7 +146,8 @@ struct PortManagerView: View {
                 .controlSize(.small)
                 .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(HexaTheme.Spacing.m)
+        .padding(.vertical, HexaTheme.Spacing.m)
+        .padding(.horizontal, HexaTheme.Spacing.xxl)
     }
 
     private var failureState: some View {

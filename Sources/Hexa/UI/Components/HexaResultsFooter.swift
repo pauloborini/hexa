@@ -17,9 +17,11 @@ struct HexaResultsFooter<Metadata: View>: View {
     private let primaryDisabled: Bool
     private let primaryControlSize: ControlSize
     private let contentPadding: CGFloat
+    private let horizontalPadding: CGFloat
     private let metadata: Metadata
 
     init(contentPadding: CGFloat = HexaTheme.Spacing.l,
+         horizontalPadding: CGFloat? = nil,
          secondaryTitle: String? = nil,
          secondaryAction: (() -> Void)? = nil,
          secondaryDisabled: Bool = false,
@@ -29,6 +31,7 @@ struct HexaResultsFooter<Metadata: View>: View {
          primaryControlSize: ControlSize = .regular,
          @ViewBuilder metadata: () -> Metadata) {
         self.contentPadding = contentPadding
+        self.horizontalPadding = horizontalPadding ?? contentPadding
         self.secondaryTitle = secondaryTitle
         self.secondaryAction = secondaryAction
         self.secondaryDisabled = secondaryDisabled
@@ -52,6 +55,7 @@ struct HexaResultsFooter<Metadata: View>: View {
                 .controlSize(primaryControlSize)
                 .disabled(primaryDisabled)
         }
-        .padding(contentPadding)
+        .padding(.vertical, contentPadding)
+        .padding(.horizontal, horizontalPadding)
     }
 }

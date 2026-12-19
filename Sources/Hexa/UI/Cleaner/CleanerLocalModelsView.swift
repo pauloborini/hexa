@@ -59,6 +59,7 @@ struct CleanerLocalModelsView: View {
         VStack(spacing: 0) {
             header
             HairlineDivider()
+                .padding(.horizontal, compact ? 0 : HexaTheme.Spacing.xxl)
             OverlayScrollView {
                 LazyVStack(alignment: .leading, spacing: compact ? HexaTheme.Spacing.s : HexaTheme.Spacing.m) {
                     controlsBar
@@ -69,12 +70,13 @@ struct CleanerLocalModelsView: View {
                     }
                     readOnlyAdvisoryCard
                 }
-                .padding(.horizontal, cardPadding)
+                .padding(.horizontal, compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.xxl)
                 .padding(.top, HexaTheme.Spacing.m)
                 .padding(.bottom, HexaTheme.Spacing.pageGap)
             }
             .frame(maxWidth: .infinity, minHeight: compact ? 280 : 0, maxHeight: .infinity)
             HairlineDivider()
+                .padding(.horizontal, compact ? 0 : HexaTheme.Spacing.xxl)
             footer
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: isComputing)
@@ -112,7 +114,8 @@ struct CleanerLocalModelsView: View {
             Button(l10n.s.largeFilesBackToStart, action: onBack)
                 .buttonStyle(HexaActionButtonStyle())
         }
-        .padding(cardPadding)
+        .padding(.vertical, cardPadding)
+        .padding(.horizontal, compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.xxl)
     }
 
     // MARK: - Controls
@@ -368,6 +371,7 @@ struct CleanerLocalModelsView: View {
     private var footer: some View {
         HexaResultsFooter(
             contentPadding: cardPadding,
+            horizontalPadding: compact ? HexaTheme.Spacing.m : HexaTheme.Spacing.xxl,
             primaryTitle: strings.localModelsRemoveButton,
             primaryAction: { pendingRemoval = selectedItems },
             primaryDisabled: selectedItems.isEmpty || isComputing || isRemoving,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Paulo Borini
 
+import AppKit
 import SwiftUI
 
 /// Detailed summary of items that could not be removed during a Cleaner run,
@@ -260,6 +261,7 @@ struct CleanerIgnoreListSettingsSection: View {
     let paths: [String]
     let onRestore: (String) -> Void
     let onClear: () -> Void
+    let onAddItems: ([URL]) -> Void
 
     @ObservedObject private var l10n = L10n.shared
     @State private var confirmingClear = false
@@ -286,6 +288,11 @@ struct CleanerIgnoreListSettingsSection: View {
                     }
                     .frame(minHeight: HexaTheme.Density.rowCompact, alignment: .leading)
                     .accessibilityElement(children: .combine)
+
+                    HStack {
+                        Spacer(minLength: 0)
+                        addButton(strings: strings)
+                    }
                 } else {
                     VStack(alignment: .leading, spacing: HexaTheme.Spacing.s) {
                         ForEach(Array(paths.enumerated()), id: \.offset) { index, path in
@@ -298,8 +305,9 @@ struct CleanerIgnoreListSettingsSection: View {
 
                     HairlineDivider()
 
-                    HStack {
+                    HStack(spacing: HexaTheme.Spacing.s) {
                         Spacer(minLength: 0)
+                        addButton(strings: strings)
                         Button {
                             confirmingClear = true
                         } label: {
@@ -320,6 +328,28 @@ struct CleanerIgnoreListSettingsSection: View {
         } message: {
             Text(strings.confirmClearIgnoreMessage)
         }
+    }
+
+    private func addButton(strings: CleanerManagementFeatureStrings) -> some View {
+        Button {
+            presentAddPanel(strings)
+        } label: {
+            Label(strings.addItemsToIgnoreListButton, hexaIcon: "plus")
+        }
+        .buttonStyle(HexaActionButtonStyle(variant: .secondary))
+        .controlSize(.small)
+        .accessibilityLabel(strings.addItemsToIgnoreListButton)
+    }
+
+    private func presentAddPanel(_ strings: CleanerManagementFeatureStrings) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory())
+        panel.prompt = strings.addItemsToIgnoreListButton
+        guard panel.runModal() == .OK else { return }
+        onAddItems(panel.urls)
     }
 
     private func ignoreRow(path: String, strings: CleanerManagementFeatureStrings) -> some View {

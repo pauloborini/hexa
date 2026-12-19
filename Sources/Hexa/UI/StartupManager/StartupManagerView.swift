@@ -31,6 +31,7 @@ struct StartupManagerView: View {
         VStack(spacing: 0) {
             header
             HairlineDivider()
+                .padding(.horizontal, HexaTheme.Spacing.xxl)
             if service.phase == .failed && !service.entries.isEmpty {
                 staleNoteBar
             }
@@ -39,6 +40,7 @@ struct StartupManagerView: View {
             }
             content
             HairlineDivider()
+                .padding(.horizontal, HexaTheme.Spacing.xxl)
             footer
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -97,7 +99,8 @@ struct StartupManagerView: View {
                 .fixedSize(horizontal: true, vertical: false)
             }
         }
-        .padding(HexaTheme.Spacing.l)
+        .padding(.vertical, HexaTheme.Spacing.l)
+        .padding(.horizontal, HexaTheme.Spacing.xxl)
     }
 
     // MARK: Notes
@@ -116,7 +119,7 @@ struct StartupManagerView: View {
             .controlSize(.small)
             .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.horizontal, HexaTheme.Spacing.l)
+        .padding(.horizontal, HexaTheme.Spacing.xxl)
         .padding(.vertical, HexaTheme.Spacing.s)
     }
 
@@ -133,7 +136,7 @@ struct StartupManagerView: View {
         return HexaStatusNote(message: strings.actionFailedTitle + ". " + message,
                        icon: "exclamationmark.triangle", tone: .warning)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, HexaTheme.Spacing.l)
+            .padding(.horizontal, HexaTheme.Spacing.xxl)
             .padding(.vertical, HexaTheme.Spacing.s)
     }
 
@@ -176,7 +179,7 @@ struct StartupManagerView: View {
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, HexaTheme.Spacing.l)
+        .padding(.horizontal, HexaTheme.Spacing.xxl)
     }
 
     private func noResultsState() -> some View {
@@ -192,7 +195,7 @@ struct StartupManagerView: View {
                 .controlSize(.small)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, HexaTheme.Spacing.l)
+        .padding(.horizontal, HexaTheme.Spacing.xxl)
     }
 
     private var emptyScopeState: some View {
@@ -205,7 +208,7 @@ struct StartupManagerView: View {
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, HexaTheme.Spacing.l)
+        .padding(.horizontal, HexaTheme.Spacing.xxl)
     }
 
     private var loadFailureState: some View {
@@ -222,7 +225,7 @@ struct StartupManagerView: View {
             .buttonStyle(HexaActionButtonStyle())
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, HexaTheme.Spacing.l)
+        .padding(.horizontal, HexaTheme.Spacing.xxl)
     }
 
     // MARK: List
@@ -234,7 +237,7 @@ struct StartupManagerView: View {
                     entryRow(entry)
                 }
             }
-            .padding(.horizontal, HexaTheme.Spacing.l)
+            .padding(.horizontal, HexaTheme.Spacing.xxl)
             .padding(.bottom, HexaTheme.Spacing.pageGap)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -434,7 +437,7 @@ struct StartupManagerView: View {
             .controlSize(.small)
             .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.horizontal, HexaTheme.Spacing.l)
+        .padding(.horizontal, HexaTheme.Spacing.xxl)
         .padding(.top, HexaTheme.Spacing.s)
         .padding(.bottom, HexaTheme.Spacing.l)
     }

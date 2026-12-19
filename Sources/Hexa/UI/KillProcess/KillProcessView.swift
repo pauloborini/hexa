@@ -34,11 +34,13 @@ struct KillProcessView: View {
         VStack(spacing: 0) {
             header
             HairlineDivider()
+                .padding(.horizontal, HexaTheme.Spacing.xxl)
             if service.refreshFailed && service.hasLoadedOnce {
                 staleNote
             }
             columnHeader
             HairlineDivider()
+                .padding(.horizontal, HexaTheme.Spacing.xxl)
             list
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -123,7 +125,8 @@ struct KillProcessView: View {
                     .foregroundStyle(HexaTheme.fgTertiary)
             }
         }
-        .padding(HexaTheme.Spacing.l)
+        .padding(.vertical, HexaTheme.Spacing.l)
+        .padding(.horizontal, HexaTheme.Spacing.xxl)
     }
 
     /// Counts what the list actually shows: groups when grouping is on, so the
@@ -178,7 +181,7 @@ struct KillProcessView: View {
             columnHeaderButton(strings.columnPID, column: .pid)
             Color.clear.frame(maxWidth: .infinity).frame(height: 1).accessibilityHidden(true)
         }
-        .padding(.horizontal, HexaTheme.Spacing.l)
+        .padding(.horizontal, HexaTheme.Spacing.xxl)
         .padding(.vertical, HexaTheme.Spacing.xs)
     }
 
@@ -237,7 +240,7 @@ struct KillProcessView: View {
                 LazyVGrid(columns: processColumns, alignment: .leading, spacing: 0) {
                     ForEach(listEntries) { entry in row(entry) }
                 }
-                .padding(.horizontal, HexaTheme.Spacing.l)
+                .padding(.horizontal, HexaTheme.Spacing.xxl)
                 .padding(.bottom, HexaTheme.Spacing.pageGap)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -295,7 +298,7 @@ struct KillProcessView: View {
                 .buttonStyle(HexaActionButtonStyle())
                 .controlSize(.small)
         }
-        .padding(.horizontal, HexaTheme.Spacing.l)
+        .padding(.horizontal, HexaTheme.Spacing.xxl)
         .padding(.vertical, HexaTheme.Spacing.s)
     }
 
