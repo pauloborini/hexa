@@ -15,13 +15,13 @@
 ## Branches, revisão e tags
 
 - O repositório usa Gitflow: `develop` é a integração e `main` recebe releases públicas.
-- Integrar mudanças de funcionalidade em `develop`. Depois de fechar o escopo, cortar `release/vX.Y.Z` da ponta validada de `develop` e abrir a PR de release para `main`.
+- Integrar mudanças de funcionalidade em `develop`. Depois de fechar o escopo, cortar `release/vX.Y.Z` da ponta validada de `develop` somente com pedido explícito do usuário e abrir a PR de release para `main`.
 - Usar merge commit (`--no-ff`) para preservar o histórico de release.
 - PRs de outros colaboradores precisam das aprovações configuradas no GitHub; não usar bypass administrativo para eles.
 - PRs do proprietário podem usar bypass administrativo somente com autorização explícita. A autorização pode cobrir PRs equivalentes e sucessivas da mesma release quando o escopo estiver claro. Registrar cada PR afetada no runbook; nunca alterar a proteção global.
 - Criar a tag anotada `vX.Y.Z` somente depois do PR para `main`, no SHA final validado.
 - Depois da publicação, atualizar o Cask por PR para `main`. Em seguida, sincronizar `main` para `develop` por PR para levar versão, recibo e Cask.
-- Depois da sincronização, conferir se as branches de feature, release, Cask e sync foram integradas e se há PRs que dependem delas. Com autorização do operador, remover apenas as branches já integradas e sem dependências. Manter `main`, `develop` e as tags de versão.
+- Depois da sincronização, conferir se as branches de feature, release, Cask e sync foram integradas e se há PRs que dependem delas. Somente com pedido explícito do usuário, remover apenas as branches já integradas e sem dependências. Manter `main`, `develop` e as tags de versão.
 - O bootstrap v0.2.0 é a primeira release com updater; não criar release de teste pública para validar Sparkle.
 - Rodar análise, testes e build local antes dos PRs. Gerar o pacote oficial no SHA validado de `main` depois da integração, pois `prepare_dmg.py` exige que a branch atual seja `main`.
 
@@ -36,8 +36,8 @@
 1. Ler o estado de `main`, `develop`, tags, proteções, PRs e branches `release/*` antes de qualquer mudança remota. Aguardar o fechamento de qualquer corte de release ativo antes de iniciar outro.
 2. Rodar `scripts/release/check-secrets.sh` e as classes A e B do gate anti-vazamento antes do build. Classe B de Flutter não se aplica a este app Swift.
 3. Rodar `swift build`, `swift test`, `./build.sh --release` e os testes dos scripts de release afetados.
-4. Cortar `release/vX.Y.Z` da ponta validada de `develop`, preparar versão, changelog e recibos, validar gates locais e abrir PR para `main`. Consultar `gh pr checks` e reviews; se não houver checks, registrar isso no runbook sem marcar CI como aprovado. Bypass somente conforme a regra de branches acima.
-5. Depois da integração, atualizar o checkout para `main` limpo no SHA do merge. Refazer o bundle Release e `build-release.sh` nesse SHA. Os binários de `build.json` precisam mostrar o mesmo SHA e `dirty: false`.
+4. Cortar `release/vX.Y.Z` da ponta validada de `develop` somente com pedido explícito do usuário, preparar versão, changelog e recibos, validar gates locais e abrir PR para `main`. Consultar `gh pr checks` e reviews; se não houver checks, registrar isso no runbook sem marcar CI como aprovado. Bypass somente conforme a regra de branches acima.
+5. Depois da integração, somente com pedido explícito do usuário, atualizar o checkout para `main` limpo no SHA do merge. Refazer o bundle Release e `build-release.sh` nesse SHA. Os binários de `build.json` precisam mostrar o mesmo SHA e `dirty: false`.
 6. Gerar o DMG em `.app-work/releases/X.Y.Z/` com os produtos do mesmo SHA de `main`. Confirmar arm64, identidade Developer ID compatível com a instalação, assinatura e checksum.
 7. Criar ou validar o backup EdDSA AES-256 fora do repositório antes de assinar o appcast. Conferir a evidência de recuperação da chave em um Chaveiro isolado. Notarizar o app e o DMG, validar os tickets e então gerar o appcast assinado a partir do DMG final.
 8. Rodar a classe C no app e no DMG e conferir `codesign`, Gatekeeper e o requisito designado contra a versão pública anterior antes do publisher.
