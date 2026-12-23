@@ -43,6 +43,7 @@ struct QuickControlPanel: View {
     @AppStorage(DefaultsKey.panelUtilityAppUpdates) private var showAppUpdates = true
     @AppStorage(DefaultsKey.panelUtilityPortManager) private var showPortManager = true
     @AppStorage(DefaultsKey.panelUtilityKillProcess) private var showKillProcess = true
+    @AppStorage(DefaultsKey.panelUtilityMixer) private var showMixer = true
     @AppStorage(DefaultsKey.panelUtilityPurgeMemory) private var showPurgeMemory = true
     @AppStorage(DefaultsKey.panelUtilityFlushDNS) private var showFlushDNS = true
     @AppStorage(DefaultsKey.panelQuickBrightness) private var showQuickBrightness = true
@@ -586,6 +587,7 @@ struct QuickControlPanel: View {
             || (showAppUpdates && AppFeature.appUpdates.isAvailable)
             || (showPortManager && AppFeature.portManager.isAvailable)
             || (showKillProcess && AppFeature.killProcess.isAvailable)
+            || (showMixer && AppFeature.mixer.isAvailable)
             || (showPurgeMemory && AppFeature.maintenanceTasks.isAvailable)
             || (showFlushDNS && AppFeature.maintenanceTasks.isAvailable)
     }
@@ -661,6 +663,15 @@ struct QuickControlPanel: View {
                     ) {
                         appDelegate()?.closePopover()
                         FeatureWorkspaceWindow.shared.show(.killProcess)
+                    }
+                }
+                if showMixer, AppFeature.mixer.isAvailable {
+                    quickShortcutButton(
+                        icon: AppFeature.mixer.symbolName,
+                        title: l10n.s.mixerSection
+                    ) {
+                        appDelegate()?.closePopover()
+                        FeatureWorkspaceWindow.shared.show(.mixer)
                     }
                 }
                 if showPurgeMemory, AppFeature.maintenanceTasks.isAvailable {

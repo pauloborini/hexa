@@ -417,6 +417,7 @@ enum DefaultsKey {
     static let recorderSharingEnabled = "recorderSharingEnabled"
     static let panelUtilityPortManager = "panelUtilityPortManager"
     static let panelUtilityKillProcess = "panelUtilityKillProcess"
+    static let panelUtilityMixer = "panelUtilityMixer"
     static let panelUtilityPurgeMemory = "panelUtilityPurgeMemory"
     static let panelUtilityFlushDNS = "panelUtilityFlushDNS"
     static let panelQuickBrightness = "panelQuickBrightness"
@@ -940,6 +941,7 @@ enum Defaults {
         DefaultsKey.recorderSharingEnabled: true,
         DefaultsKey.panelUtilityPortManager: true,
         DefaultsKey.panelUtilityKillProcess: true,
+        DefaultsKey.panelUtilityMixer: true,
         DefaultsKey.panelUtilityPurgeMemory: true,
         DefaultsKey.panelUtilityFlushDNS: true,
         DefaultsKey.panelQuickBrightness: true,
