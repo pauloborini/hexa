@@ -429,7 +429,7 @@ struct QuickControlPanel: View {
                                     Rectangle()
                                         .fill(HexaTheme.borderHairline)
                                         .frame(width: HexaTheme.hairline)
-                                        .offset(x: -HexaTheme.Spacing.xs)
+                                        .offset(x: -HexaTheme.Spacing.s)
                                 }
                             }
                     }
@@ -447,7 +447,7 @@ struct QuickControlPanel: View {
 
     private static let diskColumnCount = 3
     private func diskColumns(count: Int) -> [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: HexaTheme.Spacing.s),
+        Array(repeating: GridItem(.flexible(), spacing: HexaTheme.Spacing.l),
               count: count)
     }
 
@@ -896,13 +896,14 @@ struct QuickControlPanel: View {
                                                                          showOSD: brightnessOSDEnabled) }),
                            in: 0...1)
                         .controlSize(.small)
-                        .disabled(brightness.isDisplayPending(display.id))
+                        .disabled(brightness.isBrightnessPending(display.id))
                         .accessibilityLabel(display.name)
                     Text("\(Int((display.brightness * 100).rounded()))%")
                         .font(.hexa(.data))
                         .monospacedDigit()
                         .foregroundStyle(HexaTheme.fgSecondary)
                         .frame(minWidth: 38, alignment: .trailing)
+                    ExtraDimmingButton(display: display, compact: true, inline: true)
                 }
             }
             .padding(HexaTheme.Spacing.s)
