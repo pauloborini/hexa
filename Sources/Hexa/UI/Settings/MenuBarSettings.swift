@@ -35,6 +35,7 @@ struct MenuBarSettings: View {
     @AppStorage(DefaultsKey.panelUtilityAppUpdates) private var showAppUpdates = true
     @AppStorage(DefaultsKey.panelUtilityPortManager) private var showPortManager = true
     @AppStorage(DefaultsKey.panelUtilityKillProcess) private var showKillProcess = true
+    @AppStorage(DefaultsKey.panelUtilityMixer) private var showMixerShortcut = true
     @AppStorage(DefaultsKey.panelUtilityPurgeMemory) private var showPurgeMemory = true
     @AppStorage(DefaultsKey.panelUtilityFlushDNS) private var showFlushDNS = true
     @AppStorage(DefaultsKey.panelQuickBrightness) private var showQuickBrightness = true
@@ -199,6 +200,11 @@ struct MenuBarSettings: View {
             if AppFeature.killProcess.isAvailable {
                 SettingsRow(symbol: "xmark.octagon", title: FeatureStrings.killProcess(l10n.language).pageTitle) {
                     Toggle(FeatureStrings.killProcess(l10n.language).pageTitle, isOn: $showKillProcess).labelsHidden()
+                }
+            }
+            if AppFeature.mixer.isAvailable {
+                SettingsRow(symbol: AppFeature.mixer.symbolName, title: l10n.s.mixerSection) {
+                    Toggle(l10n.s.mixerSection, isOn: $showMixerShortcut).labelsHidden()
                 }
             }
             if AppFeature.maintenanceTasks.isAvailable {

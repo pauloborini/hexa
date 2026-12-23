@@ -381,19 +381,6 @@ enum BrightnessSupport {
     /// monitor's own scale and one unit of it still confirms.
     static let readbackTolerance: UInt16 = 1
 
-    /// The device value a confirming read compares against. Extended dimming
-    /// parks the monitor at its hardware minimum for the lower part of the
-    /// slider, so its readback expects the hardware component's device
-    /// value, never the slider level the write came from.
-    static func readbackDeviceValue(sliderValue: Double,
-                                    extendedDimming: Bool,
-                                    maximum: UInt16) -> UInt16 {
-        let hardware = extendedDimming
-            ? extendedDimmingComponents(for: sliderValue).hardware
-            : sliderValue
-        return deviceValue(for: hardware, maximum: maximum)
-    }
-
     /// What the read back after one accepted DDC write answered.
     enum ConfirmingRead: Equatable {
         /// The monitor replied with its luminance value.
@@ -565,6 +552,47 @@ enum BrightnessSupport {
 
     static func reconnectedDimLevel(_ saved: Double) -> Double {
         max(min(saved, 1), reconnectionDimFloor)
+    }
+
+    // MARK: - Saved levels
+
+    /// The two levels one monitor connection keeps: the backlight its own
+    /// slider sets, and the picture scale extra dimming puts on top of it.
+    struct DisplayLevels: Equatable {
+        var monitor: Double?
+        var picture: Double?
+    }
+
+    /// Property-list input can hold anything, so only levels inside the
+    /// slider's range are kept.
+    static func displayLevels(from stored: [String: Any]?) -> [String: DisplayLevels] {
+        func level(_ raw: Any?) -> Double? {
+            guard let value = raw as? Double, value >= 0, value <= 1 else { return nil }
+            return value
+        }
+        return (stored ?? [:]).compactMapValues { raw in
+            guard let entry = raw as? [String: Any] else { return nil }
+            let levels = DisplayLevels(monitor: level(entry["monitor"]),
+                                       picture: level(entry["picture"]))
+            return levels == DisplayLevels() ? nil : levels
+        }
+    }
+
+    static func storedDisplayLevels(_ levels: [String: DisplayLevels]) -> [String: [String: Double]] {
+        levels.mapValues { entry in
+            var stored: [String: Double] = [:]
+            stored["monitor"] = entry.monitor
+            stored["picture"] = entry.picture
+            return stored
+        }
+    }
+
+    /// Extra dimming comes back at its last level, whether it is turned on
+    /// again or its display returns, but never as a black picture.
+    static let restoredPictureFloor = 0.1
+
+    static func restoredPictureLevel(_ saved: Double) -> Double {
+        max(min(saved, 1), restoredPictureFloor)
     }
 
     // MARK: - Brightness keys
@@ -868,26 +896,6 @@ enum BrightnessSupport {
         let ceiling = sanitizedMaximum(maximum)
         let clamped = min(max(normalized, 0), 1)
         return UInt16((clamped * Double(ceiling)).rounded())
-    }
-
-    /// An optional lower quarter of the slider dims the picture after the
-    /// monitor has reached its own minimum. The rest keeps using its backlight.
-    static let extendedDimmingRange = 0.25
-
-    static func extendedDimmingComponents(for brightness: Double) -> (hardware: Double, picture: Double) {
-        let level = min(max(brightness, 0), 1)
-        if level < extendedDimmingRange {
-            return (0, level / extendedDimmingRange)
-        }
-        return ((level - extendedDimmingRange) / (1 - extendedDimmingRange), 1)
-    }
-
-    static func extendedDimmingLevel(hardware: Double, remembered: Double?, pictureDimmed: Bool) -> Double {
-        let physical = extendedDimmingRange
-            + min(max(hardware, 0), 1) * (1 - extendedDimmingRange)
-        guard pictureDimmed, hardware <= 0.001, let remembered,
-              remembered < extendedDimmingRange else { return physical }
-        return min(max(remembered, 0), extendedDimmingRange)
     }
 
     // MARK: - Display to service matching

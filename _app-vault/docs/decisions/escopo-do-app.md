@@ -56,7 +56,10 @@ _Alterado 2026-11-10 — era: somente distribuição manual por DMG, sem auto-up
 
 ### DEC-013 — Brilho sem XDR e sem dimming de tampa
 
-O módulo de brilho cobre DDC onde suportado, dimming por software abaixo do mínimo e fallback por software. Fora do escopo: brilho acima do máximo (headroom HDR/XDR) e dimming da tela integrada com a tampa fechada. No Keep Awake com tampa fechada, a tela segue no brilho atual, sem escurecer.
+O módulo de brilho cobre DDC onde suportado, "Escurecimento extra" por software e fallback por software. Fora do escopo: brilho acima do máximo (headroom HDR/XDR) e dimming da tela integrada com a tampa fechada. No Keep Awake com tampa fechada, a tela segue no brilho atual, sem escurecer.
+
+"Escurecimento extra" é uma escolha única por monitor externo e conexão, igual para monitor que responde ou não à leitura DDC. Desligado, o controle ajusta o brilho do monitor. Ligado, o monitor fica no nível em que estava e o controle ajusta só a imagem. Os dois níveis ficam salvos separadamente: desligar volta ao nível do monitor; religar volta ao último escurecimento, com mínimo visível de 10%.
+_Alterado 2026-12-23 — era: dimming por software abaixo do mínimo, em dois modos conforme a resposta do monitor ("Escurecer a imagem" e "Escurecimento extra" na faixa inferior do mesmo controle), sem nível salvo. Motivo: operador aprovou modo único com níveis separados e acesso pelo painel rápido._
 
 ### DEC-014 — Janela e tela unificadas por módulo
 

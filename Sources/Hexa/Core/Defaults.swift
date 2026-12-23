@@ -102,13 +102,11 @@ enum DefaultsKey {
     // Set once the paths cached before built-in HDMI converter target
     // addressing have been dropped.
     static let brightnessDDCHDMIConverterRechecked = "brightnessDDCHDMIConverterRechecked"
-    // Per-monitor connection paths a person has told this app to dim in
-    // software: the only way to know a write-only channel swallows its writes
-    // is to watch the panel, which no probe can do.
+    // Per-monitor connection paths with extra dimming on: the slider scales
+    // the picture and the monitor keeps its own level.
     static let brightnessForcedSoftwarePaths = "brightnessForcedSoftwarePaths"
-    // Per-monitor connections where the lower end of the brightness slider
-    // also dims the picture below the panel's hardware minimum.
-    static let brightnessExtendedDimmingPaths = "brightnessExtendedDimmingPaths"
+    // Last monitor level and picture level of each connection path.
+    static let brightnessDisplayLevels = "brightnessDisplayLevels"
     // Displays this app switched off, so a run that ends without putting them
     // back can be repaired on the next start instead of needing a replug.
     static let displaysSwitchedOff = "displaysSwitchedOff"
@@ -419,6 +417,7 @@ enum DefaultsKey {
     static let recorderSharingEnabled = "recorderSharingEnabled"
     static let panelUtilityPortManager = "panelUtilityPortManager"
     static let panelUtilityKillProcess = "panelUtilityKillProcess"
+    static let panelUtilityMixer = "panelUtilityMixer"
     static let panelUtilityPurgeMemory = "panelUtilityPurgeMemory"
     static let panelUtilityFlushDNS = "panelUtilityFlushDNS"
     static let panelQuickBrightness = "panelQuickBrightness"
@@ -942,6 +941,7 @@ enum Defaults {
         DefaultsKey.recorderSharingEnabled: true,
         DefaultsKey.panelUtilityPortManager: true,
         DefaultsKey.panelUtilityKillProcess: true,
+        DefaultsKey.panelUtilityMixer: true,
         DefaultsKey.panelUtilityPurgeMemory: true,
         DefaultsKey.panelUtilityFlushDNS: true,
         DefaultsKey.panelQuickBrightness: true,
@@ -1077,6 +1077,7 @@ enum Defaults {
         migrateSilentHeadphonesDisconnectVolume(in: defaults)
         recheckBrightnessDDCWriteOnlyPaths(in: defaults)
         recheckBrightnessDDCHDMIConverterPaths(in: defaults)
+        migrateExtendedDimmingPaths(in: defaults)
     }
 
     /// Retire the v1 always-hidden toggle without touching NSStatusItem's
@@ -1184,6 +1185,21 @@ enum Defaults {
         for key in removed {
             defaults.removeObject(forKey: key)
         }
+    }
+
+    /// Extra dimming used to be two separate choices. The one that shared a
+    /// slider with the monitor joins the one that remains.
+    static func migrateExtendedDimmingPaths(in defaults: UserDefaults) {
+        let legacyKey = "brightnessExtendedDimmingPaths"
+        guard let extended = defaults.stringArray(forKey: legacyKey) else { return }
+        let stored = defaults.stringArray(forKey: DefaultsKey.brightnessForcedSoftwarePaths) ?? []
+        let merged = extended.reduce(stored) {
+            BrightnessSupport.updatedWriteOnlyDDCPaths($0, path: $1, isWriteOnly: true)
+        }
+        if merged != stored {
+            defaults.set(merged, forKey: DefaultsKey.brightnessForcedSoftwarePaths)
+        }
+        defaults.removeObject(forKey: legacyKey)
     }
 
     static func migrateBatteryTemperatureVisibility(in defaults: UserDefaults) {

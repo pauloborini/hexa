@@ -43,6 +43,7 @@ struct QuickControlPanel: View {
     @AppStorage(DefaultsKey.panelUtilityAppUpdates) private var showAppUpdates = true
     @AppStorage(DefaultsKey.panelUtilityPortManager) private var showPortManager = true
     @AppStorage(DefaultsKey.panelUtilityKillProcess) private var showKillProcess = true
+    @AppStorage(DefaultsKey.panelUtilityMixer) private var showMixer = true
     @AppStorage(DefaultsKey.panelUtilityPurgeMemory) private var showPurgeMemory = true
     @AppStorage(DefaultsKey.panelUtilityFlushDNS) private var showFlushDNS = true
     @AppStorage(DefaultsKey.panelQuickBrightness) private var showQuickBrightness = true
@@ -429,7 +430,7 @@ struct QuickControlPanel: View {
                                     Rectangle()
                                         .fill(HexaTheme.borderHairline)
                                         .frame(width: HexaTheme.hairline)
-                                        .offset(x: -HexaTheme.Spacing.xs)
+                                        .offset(x: -HexaTheme.Spacing.s)
                                 }
                             }
                     }
@@ -447,7 +448,7 @@ struct QuickControlPanel: View {
 
     private static let diskColumnCount = 3
     private func diskColumns(count: Int) -> [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: HexaTheme.Spacing.s),
+        Array(repeating: GridItem(.flexible(), spacing: HexaTheme.Spacing.l),
               count: count)
     }
 
@@ -586,6 +587,7 @@ struct QuickControlPanel: View {
             || (showAppUpdates && AppFeature.appUpdates.isAvailable)
             || (showPortManager && AppFeature.portManager.isAvailable)
             || (showKillProcess && AppFeature.killProcess.isAvailable)
+            || (showMixer && AppFeature.mixer.isAvailable)
             || (showPurgeMemory && AppFeature.maintenanceTasks.isAvailable)
             || (showFlushDNS && AppFeature.maintenanceTasks.isAvailable)
     }
@@ -661,6 +663,15 @@ struct QuickControlPanel: View {
                     ) {
                         appDelegate()?.closePopover()
                         FeatureWorkspaceWindow.shared.show(.killProcess)
+                    }
+                }
+                if showMixer, AppFeature.mixer.isAvailable {
+                    quickShortcutButton(
+                        icon: AppFeature.mixer.symbolName,
+                        title: l10n.s.mixerSection
+                    ) {
+                        appDelegate()?.closePopover()
+                        FeatureWorkspaceWindow.shared.show(.mixer)
                     }
                 }
                 if showPurgeMemory, AppFeature.maintenanceTasks.isAvailable {
@@ -896,13 +907,14 @@ struct QuickControlPanel: View {
                                                                          showOSD: brightnessOSDEnabled) }),
                            in: 0...1)
                         .controlSize(.small)
-                        .disabled(brightness.isDisplayPending(display.id))
+                        .disabled(brightness.isBrightnessPending(display.id))
                         .accessibilityLabel(display.name)
                     Text("\(Int((display.brightness * 100).rounded()))%")
                         .font(.hexa(.data))
                         .monospacedDigit()
                         .foregroundStyle(HexaTheme.fgSecondary)
                         .frame(minWidth: 38, alignment: .trailing)
+                    ExtraDimmingButton(display: display, compact: true, inline: true)
                 }
             }
             .padding(HexaTheme.Spacing.s)
