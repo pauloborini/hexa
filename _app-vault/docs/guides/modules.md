@@ -159,7 +159,7 @@ Central integrada para controle de monitores múltiplos (tela **Telas** no app):
 
 - **Tela Interna e Telas Apple:** Brilho pelo controle de brilho do próprio sistema.
 - **Monitores Externos via DDC/CI:** Envia comandos de controle de tela (Display Data Channel) diretamente aos monitores conectados via HDMI (incluindo adaptadores HDMI integrados, com retorno automático para DDC quando voltam a responder), DisplayPort ou Thunderbolt, permitindo alterar o brilho físico do monitor externo pelas teclas de brilho ou atalhos globais.
-- **Escurecimento por Software (Software Dimming - DEC-013):** Para telas cuja conexão não aceita DDC (certos adaptadores HDMI, TVs), o controle escurece a própria imagem pela curva de gama. Em monitores DDC, uma faixa opcional por software estende o escurecimento abaixo do mínimo do monitor.
+- **Escurecimento por Software (Software Dimming - DEC-013):** Para telas cuja conexão não aceita DDC (certos adaptadores HDMI, TVs), o controle escurece a própria imagem pela curva de gama. Em monitores DDC, o botão **Escurecimento extra** (na tela **Telas** e no painel rápido) mantém o monitor no nível em que estava e passa o controle para a imagem; o nível do monitor e o da imagem ficam salvos separadamente.
 - **Ligar e Desligar Telas:** Cada tela conectada pode ser desligada e religada pelo app, sem alterar o arranjo de telas salvo no sistema.
 - **Sem Hacks Arriscados:** O módulo não realiza elevação artificial de brilho acima do teto XDR nem altera parâmetros arriscados do painel.
 

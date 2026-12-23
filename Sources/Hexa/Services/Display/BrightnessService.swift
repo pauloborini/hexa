@@ -67,6 +67,9 @@ struct BrightnessDisplay: Identifiable, Equatable {
     /// True while the DDC route runs on a write-only verdict that came from
     /// the expiring cache rather than this rebuild's own probe.
     var writeOnlyVerdictCached = false
+    /// With extra dimming on, the backlight level the monitor was left at.
+    /// Nil when it is off or the level was never known.
+    var monitorLevel: Double? = nil
     /// Captured before this display is disabled, while its identity is still
     /// available. A reused display number must not transfer recovery ownership.
     var restorationFingerprint: String? = nil
@@ -117,12 +120,14 @@ final class BrightnessService: ObservableObject {
     /// answering.
     @Published private(set) var drawableDisplays = Set<CGDirectDisplayID>()
     @Published private(set) var pendingDisplayIDs = Set<CGDirectDisplayID>()
-    /// Displays a person has told this app to dim in software. A channel that
-    /// accepts writes and answers no reads is indistinguishable on the bus
-    /// from one that swallows them, so the only witness is someone watching
-    /// the panel.
-    @Published private(set) var softwareDimmingPreferred = Set<CGDirectDisplayID>()
-    @Published private(set) var extendedDimmingPreferred = Set<CGDirectDisplayID>()
+    /// Displays with extra dimming on: the slider scales the picture and the
+    /// monitor stays where it was. It is also the way out for a channel that
+    /// accepts writes and swallows them, which only someone watching the
+    /// panel can tell.
+    @Published private(set) var extraDimmingPreferred = Set<CGDirectDisplayID>()
+    /// Displays moving between their own level and extra dimming, with the
+    /// rebuild that settles each one. Their sliders wait for it.
+    @Published private var dimmingSwitches: [CGDirectDisplayID: Int] = [:]
     @Published private(set) var displayControlFailure: DisplayControlFailure?
     /// The display the last failure belongs to, so the page can show the
     /// message on that row instead of under every display. Nil keeps a
@@ -150,8 +155,9 @@ final class BrightnessService: ObservableObject {
         var maximum: UInt16
         var ddcReadable = false
         var ddcPathKey: String?
-        var extendedDimming = false
-        var lastDDCValue: UInt16?
+        /// Where this display's levels are saved. Nil when its monitor and
+        /// connection cannot be told apart from another's.
+        var levelKey: String?
         var deferredHardwarePromotion = false
     }
 
@@ -238,6 +244,12 @@ final class BrightnessService: ObservableObject {
         var fingerprint: String
     }
     private var lastApplied: [CGDirectDisplayID: RememberedLevel] = [:]
+    /// The monitor's own level and the picture level of each display, by
+    /// monitor and connection, kept across launches. Guarded by the state
+    /// lock.
+    private var savedLevels = BrightnessSupport.displayLevels(
+        from: UserDefaults.standard.dictionary(forKey: DefaultsKey.brightnessDisplayLevels))
+    private var levelSaveWork: DispatchWorkItem?
     /// When each display's remembered level was last known to match the
     /// monitor, so a step can tell a value it just wrote from one that has
     /// been sitting around while the monitor moved on without it.
@@ -630,6 +642,8 @@ final class BrightnessService: ObservableObject {
         stateLock.unlock()
         ddcPendingSteps = [:]
         pendingDisplayIDs = []
+        dimmingSwitches = [:]
+        saveLevels()
         displayControlFailure = nil
         displayControlFailureDisplayID = nil
         isRefreshing = false
@@ -723,7 +737,7 @@ final class BrightnessService: ObservableObject {
 
     func setBrightness(_ value: Double, for id: CGDirectDisplayID,
                        showOSD: Bool = false, smooth: Bool = false) {
-        guard value.isFinite else { return }
+        guard value.isFinite, dimmingSwitches[id] == nil else { return }
         let clamped = min(max(value, 0), 1)
         let shownInNotch = NotchSupport.routes(.brightness) && NotchService.shared.showBrightness(clamped)
         if let index = displays.firstIndex(where: { $0.id == id }),
@@ -738,9 +752,18 @@ final class BrightnessService: ObservableObject {
         lastApplied[id] = RememberedLevel(value: clamped,
                                           fingerprint: Self.displayFingerprint(id))
         levelKnownAt[id] = Date()
+        let levelKey = routes[id]?.levelKey
+        if let levelKey {
+            if routes[id]?.method == .software {
+                savedLevels[levelKey, default: .init()].picture = clamped
+            } else {
+                savedLevels[levelKey, default: .init()].monitor = clamped
+            }
+        }
         let schedule = !drainScheduled
         if schedule { drainScheduled = true }
         stateLock.unlock()
+        if levelKey != nil { scheduleLevelSave() }
         guard schedule else { return }
         workQueue.async { [weak self] in
             self?.drainPendingLevels()
@@ -753,6 +776,12 @@ final class BrightnessService: ObservableObject {
 
     func isDisplayPending(_ id: CGDirectDisplayID) -> Bool {
         pendingDisplayIDs.contains(id)
+    }
+
+    /// Whether this display's slider has to wait, for a power change or for
+    /// extra dimming to finish switching.
+    func isBrightnessPending(_ id: CGDirectDisplayID) -> Bool {
+        isDisplayPending(id) || dimmingSwitches[id] != nil
     }
 
     func canToggleDisplay(_ display: BrightnessDisplay) -> Bool {
@@ -1101,6 +1130,7 @@ final class BrightnessService: ObservableObject {
     /// this from, which is where they have to run anyway (see
     /// `configureDisplay`).
     func restoreDisplaysBeforeTermination() {
+        saveLevels()
         workQueue.sync { restoreAllGamma() }
         restoreManagedDisplays()
     }
@@ -1587,7 +1617,6 @@ final class BrightnessService: ObservableObject {
         // Gamma dimming is this app's own doing, so the remembered value is
         // the truth by construction and there is nothing to ask.
         guard method == .ddc, let route, route.ddcReadable, !fresh,
-              (!route.extendedDimming || (cached ?? 1) >= BrightnessSupport.extendedDimmingRange),
               let service = route.service else {
             guard let current = cached else { return }
             commitStep(from: current, delta: delta, to: displayID, method: method, showOSD: showOSD)
@@ -1621,14 +1650,7 @@ final class BrightnessService: ObservableObject {
                 self.stateLock.lock()
                 let routeValid = self.routes[displayID]?.method == route.method
                     && self.routes[displayID]?.ddcPathKey == route.ddcPathKey
-                if case let .replied(value, _) = measured {
-                    // Writes share this queue with the read. Remember the hardware
-                    // answer before the step is queued, so an external adjustment
-                    // cannot make a necessary write look like a duplicate.
-                    if routeValid,
-                       self.routes[displayID]?.extendedDimming == route.extendedDimming {
-                        self.routes[displayID]?.lastDDCValue = value
-                    }
+                if case .replied = measured {
                     self.stateLock.unlock()
                     if routeValid, !(route.ddcPathKey.map { self.forcedSoftwarePaths().contains($0) } ?? false) {
                         self.forgetWriteOnlyDDCPath(route.ddcPathKey)
@@ -1636,7 +1658,6 @@ final class BrightnessService: ObservableObject {
                 } else {
                     if routeValid {
                         self.routes[displayID]?.ddcReadable = false
-                        self.routes[displayID]?.lastDDCValue = nil
                     }
                     self.stateLock.unlock()
                     if routeValid, !(route.ddcPathKey.map { self.forcedSoftwarePaths().contains($0) } ?? false) {
@@ -1665,7 +1686,6 @@ final class BrightnessService: ObservableObject {
                 let currentRoute = self.routes[displayID]
                 let routeChanged = currentRoute?.method != route.method
                     || currentRoute?.ddcPathKey != route.ddcPathKey
-                    || currentRoute?.extendedDimming != route.extendedDimming
                 self.stateLock.unlock()
                 guard !routeChanged else { return }
                 if let pathKey = route.ddcPathKey, self.forcedSoftwarePaths().contains(pathKey) { return }
@@ -1673,12 +1693,8 @@ final class BrightnessService: ObservableObject {
                     // A level set while the monitor was being read is newer than the read.
                     current = self.displays.first(where: { $0.id == displayID })?.brightness ?? cached
                 } else if case let .replied(value, maximum) = probe {
-                    let hardware = BrightnessSupport.normalized(
+                    let level = BrightnessSupport.normalized(
                         current: value, maximum: BrightnessSupport.sanitizedMaximum(maximum))
-                    let level = route.extendedDimming
-                        ? BrightnessSupport.extendedDimmingLevel(
-                            hardware: hardware, remembered: nil, pictureDimmed: false)
-                        : hardware
                     Self.log.log("display \(displayID) reads \(level) before stepping")
                     current = level
                     if let index = self.displays.firstIndex(where: { $0.id == displayID }) {
@@ -2165,7 +2181,8 @@ final class BrightnessService: ObservableObject {
                                          readable: previous.readable,
                                          canChooseDimming: previous.canChooseDimming,
                                          routeKind: previous.routeKind,
-                                         writeOnlyVerdictCached: previous.writeOnlyVerdictCached)
+                                         writeOnlyVerdictCached: previous.writeOnlyVerdictCached,
+                                         monitorLevel: previous.monitorLevel)
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.running, generation == self.rebuildGeneration else { return }
@@ -2183,7 +2200,6 @@ final class BrightnessService: ObservableObject {
         var forcedSoftwareIDs = Set<CGDirectDisplayID>()
         var autoDegradedIDs = Set<CGDirectDisplayID>()
         var ambiguousDDCIDs = Set<CGDirectDisplayID>()
-        var extendedDimmingIDs = Set<CGDirectDisplayID>()
         var deferredHardwarePromotionIDs = Set<CGDirectDisplayID>()
         var softwarePathKeys: [CGDirectDisplayID: String] = [:]
         var unserved = Set<CGDirectDisplayID>()
@@ -2312,31 +2328,8 @@ final class BrightnessService: ObservableObject {
                     forgetWriteOnlyDDCPath(pathKey)
                     forgetNonApplyingDDCPath(pathKey)
                     let ceiling = BrightnessSupport.sanitizedMaximum(maximum)
-                    let hardware = BrightnessSupport.normalized(current: current, maximum: ceiling)
-                    let wantsExtendedDimming = pathKey.map {
-                        keyIsUnambiguous && extendedDimmingPaths().contains($0)
-                    } ?? false
-                    if wantsExtendedDimming { extendedDimmingIDs.insert(id) }
-                    if wantsExtendedDimming { captureGammaBaselineIfNeeded(id) }
-                    let extendsDimming = wantsExtendedDimming
-                        && gammaBaselines[id]?.fingerprint == Self.displayFingerprint(id)
-                    stateLock.lock()
-                    let remembered = rememberedLevel(for: id)
-                    stateLock.unlock()
-                    var level = extendsDimming
-                        ? BrightnessSupport.extendedDimmingLevel(
-                            hardware: hardware, remembered: remembered,
-                            pictureDimmed: dimmedDisplays.contains(id))
-                        : hardware
-                    if extendsDimming {
-                        if !previousTopology.contains(id) {
-                            level = BrightnessSupport.reconnectedDimLevel(level)
-                        }
-                        let picture = BrightnessSupport.extendedDimmingComponents(for: level).picture
-                        if picture < 0.999 || dimmedDisplays.contains(id) {
-                            _ = applySoftwareDim(id, value: picture)
-                        }
-                    }
+                    let level = BrightnessSupport.normalized(current: current, maximum: ceiling)
+                    let levelKey = keyIsUnambiguous ? pathKey : nil
                     built[candidate.builtIndex] = BrightnessDisplay(
                         id: id, name: built[candidate.builtIndex].name, isBuiltIn: false,
                         method: .ddc, isActive: true, brightness: level,
@@ -2345,16 +2338,16 @@ final class BrightnessService: ObservableObject {
                     newRoutes[id] = Route(method: .ddc, service: matched.service,
                                           chipAddress: matched.chipAddress,
                                           maximum: ceiling, ddcReadable: true,
-                                          ddcPathKey: pathKey, extendedDimming: extendsDimming,
-                                          lastDDCValue: current)
+                                          ddcPathKey: pathKey, levelKey: levelKey)
                     stateLock.lock()
                     levelKnownAt[id] = Date()
+                    // A level still waiting to be written is newer than the read.
+                    if let levelKey, pendingLevels[id] == nil {
+                        savedLevels[levelKey, default: .init()].monitor = level
+                    }
                     stateLock.unlock()
                     softwareIndices.remove(candidate.builtIndex)
                 case .writeOnly:
-                    if let pathKey, keyIsUnambiguous, extendedDimmingPaths().contains(pathKey) {
-                        extendedDimmingIDs.insert(id)
-                    }
                     // A shared fallback key must not carry the verdict either:
                     // the twin staying online would inherit it once the pair
                     // splits up, so only an owned key is stamped.
@@ -2365,12 +2358,12 @@ final class BrightnessService: ObservableObject {
                         rememberWriteOnlyDDCPath(keyIsUnambiguous ? pathKey : nil)
                     }
                     // Reads fail on some monitors whose writes still work:
-                    // keep the slider, seeded from this session's last value.
+                    // keep the slider, seeded from the last level the monitor
+                    // was known to have.
+                    let levelKey = keyIsUnambiguous ? pathKey : nil
                     stateLock.lock()
-                    let remembered = rememberedLevel(for: id) ?? 0.5
-                    let seed = routes[id]?.extendedDimming == true
-                        ? BrightnessSupport.extendedDimmingComponents(for: remembered).hardware
-                        : remembered
+                    let seed = levelKey.flatMap { savedLevels[$0]?.monitor }
+                        ?? rememberedLevel(for: id) ?? 0.5
                     stateLock.unlock()
                     built[candidate.builtIndex] = BrightnessDisplay(
                         id: id, name: built[candidate.builtIndex].name, isBuiltIn: false,
@@ -2379,7 +2372,8 @@ final class BrightnessService: ObservableObject {
                         routeKind: .ddcWriteOnly, writeOnlyVerdictCached: rememberedWriteOnly)
                     newRoutes[id] = Route(method: .ddc, service: matched.service,
                                           chipAddress: matched.chipAddress,
-                                          maximum: 100, ddcPathKey: pathKey)
+                                          maximum: 100, ddcPathKey: pathKey,
+                                          levelKey: levelKey)
                     softwareIndices.remove(candidate.builtIndex)
                 case .dead:
                     forgetWriteOnlyDDCPath(pathKey)
@@ -2405,26 +2399,35 @@ final class BrightnessService: ObservableObject {
         }
         for index in softwareIndices.sorted() {
             let id = built[index].id
+            // Extra dimming has a picture level of its own to come back to;
+            // the automatic routes only ever put back a dim from this session.
+            let levelKey = forcedSoftwareIDs.contains(id) ? softwarePathKeys[id] : nil
             stateLock.lock()
-            let remembered = rememberedLevel(for: id)
-            let previousExtended = routes[id]?.extendedDimming == true
-            let softwareLevel = previousExtended
-                ? remembered.map { BrightnessSupport.extendedDimmingComponents(for: $0).picture }
-                : remembered
-            var value = BrightnessSupport.softwareDimToRestore(
-                remembered: softwareLevel,
-                appliedByApp: dimmedDisplays.contains(id))
+            let saved = levelKey.flatMap { savedLevels[$0] }
+            var value = levelKey != nil
+                ? saved?.picture ?? 1
+                : BrightnessSupport.softwareDimToRestore(
+                    remembered: rememberedLevel(for: id),
+                    appliedByApp: dimmedDisplays.contains(id))
             stateLock.unlock()
             captureGammaBaselineIfNeeded(id)
             guard gammaBaselines[id] != nil else { continue }
             // A display that was not here a moment ago may have been
             // replugged precisely to recover a black picture, so the saved
-            // dim returns floored to a visible level.
+            // dim returns floored to a visible level. Extra dimming was asked
+            // for, so it keeps the lower floor its own switch uses.
             if !previousTopology.contains(id) {
-                let floored = BrightnessSupport.reconnectedDimLevel(value)
+                let floored = levelKey != nil
+                    ? BrightnessSupport.restoredPictureLevel(value)
+                    : BrightnessSupport.reconnectedDimLevel(value)
                 if floored != value {
                     Self.log.log("display \(id) returned dimmed to \(value); raising to \(floored)")
                     value = floored
+                    if let levelKey {
+                        stateLock.lock()
+                        savedLevels[levelKey]?.picture = floored
+                        stateLock.unlock()
+                    }
                 }
             }
             built[index] = BrightnessDisplay(
@@ -2432,18 +2435,18 @@ final class BrightnessService: ObservableObject {
                 method: .software, isActive: true, brightness: value, readable: true,
                 canChooseDimming: softwarePathKeys[id] != nil,
                 routeKind: autoDegradedIDs.contains(id) ? .softwareAuto
-                    : ambiguousDDCIDs.contains(id) ? .softwareAmbiguous : .software)
+                    : ambiguousDDCIDs.contains(id) ? .softwareAmbiguous : .software,
+                monitorLevel: saved?.monitor)
             newRoutes[id] = Route(method: .software, service: nil, maximum: 100,
-                                  ddcPathKey: softwarePathKeys[id],
+                                  ddcPathKey: softwarePathKeys[id], levelKey: levelKey,
                                   deferredHardwarePromotion: deferredHardwarePromotionIDs.contains(id))
             if value < 0.999 || dimmedDisplays.contains(id) {
                 _ = applySoftwareDim(id, value: value)
             }
         }
         // A DDC or system route owns the picture again. A gamma curve left
-        // from an earlier extended route would otherwise keep it dark.
-        for id in Array(dimmedDisplays) where newRoutes[id]?.method != .software
-            && newRoutes[id]?.extendedDimming != true {
+        // from an earlier software route would otherwise keep it dark.
+        for id in Array(dimmedDisplays) where newRoutes[id]?.method != .software {
             _ = applySoftwareDim(id, value: 1)
         }
         var resolved: [BrightnessDisplay] = []
@@ -2511,12 +2514,13 @@ final class BrightnessService: ObservableObject {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.running, generation == self.rebuildGeneration else { return }
             if self.displays != resolved { self.displays = resolved }
-            if self.softwareDimmingPreferred != forcedSoftwareIDs {
-                self.softwareDimmingPreferred = forcedSoftwareIDs
+            if self.extraDimmingPreferred != forcedSoftwareIDs {
+                self.extraDimmingPreferred = forcedSoftwareIDs
             }
-            if self.extendedDimmingPreferred != extendedDimmingIDs {
-                self.extendedDimmingPreferred = extendedDimmingIDs
+            if !self.dimmingSwitches.isEmpty {
+                self.dimmingSwitches = self.dimmingSwitches.filter { $0.value > generation }
             }
+            self.scheduleLevelSave()
             if self.drawableDisplays != drawableIDs { self.drawableDisplays = drawableIDs }
             if self.brightnessOSDSupported != supportsBrightnessOSD {
                 self.brightnessOSDSupported = supportsBrightnessOSD
@@ -2554,11 +2558,6 @@ final class BrightnessService: ObservableObject {
                 writeSucceeded = Self.writeSystemBrightness(value, to: id, smooth: pending.smooth)
             case .ddc:
                 guard let service = route.service else { continue }
-                if route.extendedDimming {
-                    writeSucceeded = writeExtendedBrightness(value, to: id,
-                                                             route: route, service: service)
-                    break
-                }
                 let deviceValue = BrightnessSupport.deviceValue(for: value,
                                                                 maximum: route.maximum)
                 writeSucceeded = writeDDCLuminance(deviceValue, to: id,
@@ -2625,15 +2624,11 @@ final class BrightnessService: ObservableObject {
     /// Queues the single confirming read a display is owed after a DDC write
     /// it accepted on a readable route. One read per display, not one per
     /// write: a drag folds into it, and the read compares against the newest
-    /// written value when it runs. Write-only routes have nothing to read,
-    /// and neither does an extended-dimming step that only moved the picture.
+    /// written value when it runs. Write-only routes have nothing to read.
     private func scheduleDDCConfirmation(for id: CGDirectDisplayID,
                                          route: Route,
                                          sliderValue: Double) {
-        let expected = BrightnessSupport.readbackDeviceValue(
-            sliderValue: sliderValue, extendedDimming: route.extendedDimming,
-            maximum: route.maximum)
-        guard !route.extendedDimming || route.lastDDCValue != expected else { return }
+        let expected = BrightnessSupport.deviceValue(for: sliderValue, maximum: route.maximum)
         let newlyQueued = pendingDDCConfirmations[id] == nil
         pendingDDCConfirmations[id] = (route.ddcPathKey, expected)
         guard newlyQueued else { return }
@@ -2719,26 +2714,6 @@ final class BrightnessService: ObservableObject {
         return BrightnessBridge.setBrightness?(id, Float(value)) == 0
     }
 
-    /// The monitor stays at its hardware minimum while the lower part of the
-    /// slider scales its picture. Restoring the picture before a brighter DDC
-    /// write keeps a failed gamma restore from leaving a black screen at high
-    /// backlight power.
-    private func writeExtendedBrightness(_ value: Double, to id: CGDirectDisplayID,
-                                         route: Route, service: CFTypeRef) -> Bool {
-        let components = BrightnessSupport.extendedDimmingComponents(for: value)
-        if components.picture >= 0.999, dimmedDisplays.contains(id),
-           !applySoftwareDim(id, value: 1) { return false }
-
-        let deviceValue = BrightnessSupport.deviceValue(for: components.hardware,
-                                                        maximum: route.maximum)
-        if route.lastDDCValue != deviceValue {
-            guard writeDDCLuminance(deviceValue, to: id, route: route, service: service) else {
-                return false
-            }
-        }
-        return components.picture >= 0.999 || applySoftwareDim(id, value: components.picture)
-    }
-
     // MARK: - Software dimming (work queue)
 
     /// Remembers the display's untouched curve, once. While a dim is applied
@@ -2815,7 +2790,7 @@ final class BrightnessService: ObservableObject {
         let packet = BrightnessSupport.writePacket(
             code: BrightnessSupport.luminanceCode,
             value: value)
-        let ok = ddcSend(to: id, service: service, chip: route.chipAddress, packet: packet) {
+        return ddcSend(to: id, service: service, chip: route.chipAddress, packet: packet) {
             self.stateLock.lock()
             let stillDDC = self.routes[id]?.method == .ddc
                 && self.routes[id]?.ddcPathKey == route.ddcPathKey
@@ -2826,15 +2801,6 @@ final class BrightnessService: ObservableObject {
             }
             return true
         }
-        if ok {
-            stateLock.lock()
-            if routes[id]?.method == .ddc,
-               routes[id]?.ddcPathKey == route.ddcPathKey {
-                routes[id]?.lastDDCValue = value
-            }
-            stateLock.unlock()
-        }
-        return ok
     }
 
     private func ddcSend(to id: CGDirectDisplayID,
@@ -2879,90 +2845,79 @@ final class BrightnessService: ObservableObject {
         ) ?? [])
     }
 
-    private func extendedDimmingPaths() -> Set<String> {
-        Set(UserDefaults.standard.stringArray(
-            forKey: DefaultsKey.brightnessExtendedDimmingPaths
-        ) ?? [])
-    }
-
-    /// Keeps the ordinary DDC route above the monitor's minimum and adds a
-    /// software range below it only for this monitor on this connection.
-    func setExtendedDimmingPreferred(_ preferred: Bool, for id: CGDirectDisplayID) {
+    /// Turns extra dimming on or off for one display. While it is on the
+    /// monitor keeps the backlight level it had and the slider scales the
+    /// picture; turning it off gives the picture back and returns the slider
+    /// to the monitor's own level. Each side keeps its own saved level, so
+    /// switching never costs the other one.
+    ///
+    /// The switch lands on the work queue behind any write already queued: a
+    /// drag released right before the click still reaches the monitor. The
+    /// slider is held until the rebuild publishes the new route, because a
+    /// value chosen for one side means nothing on the other.
+    func setExtraDimming(_ enabled: Bool, for id: CGDirectDisplayID) {
         stateLock.lock()
-        let pathKey = routes[id]?.ddcPathKey
-        if pathKey != nil {
-            pendingLevels.removeValue(forKey: id)
-            if !preferred {
-                lastApplied[id] = nil
-                levelKnownAt[id] = nil
-            }
-        }
+        let levelKey = routes[id]?.levelKey
         stateLock.unlock()
-        guard let pathKey else { return }
+        guard running, let levelKey, dimmingSwitches[id] == nil else { return }
+        dimmingSwitches[id] = .max
         ddcPendingSteps.removeValue(forKey: id)
-        let defaults = UserDefaults.standard
-        let stored = defaults.stringArray(forKey: DefaultsKey.brightnessExtendedDimmingPaths) ?? []
-        let updated = BrightnessSupport.updatedWriteOnlyDDCPaths(
-            stored, path: pathKey, isWriteOnly: preferred)
-        if updated != stored {
-            defaults.set(updated, forKey: DefaultsKey.brightnessExtendedDimmingPaths)
-        }
-        Self.log.log("display \(id) extended dimming preferred \(preferred)")
-        guard !preferred else {
-            refresh(force: true)
-            return
-        }
         workQueue.async { [weak self] in
             guard let self else { return }
-            if self.dimmedDisplays.contains(id) {
-                self.applySoftwareDim(id, value: 1)
+            // The scaled curve belongs to this app. It goes back before the
+            // rebuild, so the probe reads a display showing its own picture.
+            if !enabled { self.applySoftwareDim(id, value: 1) }
+            self.stateLock.lock()
+            self.lastApplied[id] = nil
+            self.levelKnownAt[id] = nil
+            if enabled, let picture = self.savedLevels[levelKey]?.picture {
+                self.savedLevels[levelKey]?.picture = BrightnessSupport.restoredPictureLevel(picture)
             }
-            DispatchQueue.main.async { [weak self] in self?.refresh(force: true) }
+            self.stateLock.unlock()
+            let defaults = UserDefaults.standard
+            let stored = defaults.stringArray(forKey: DefaultsKey.brightnessForcedSoftwarePaths) ?? []
+            let updated = BrightnessSupport.updatedWriteOnlyDDCPaths(
+                stored, path: levelKey, isWriteOnly: enabled)
+            if updated != stored {
+                defaults.set(updated, forKey: DefaultsKey.brightnessForcedSoftwarePaths)
+            }
+            // Turning the choice back off has to let the channel be probed
+            // again rather than reuse an older write-only verdict.
+            self.forgetWriteOnlyDDCPath(levelKey)
+            Self.log.log("display \(id) extra dimming \(enabled)")
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.running else { return }
+                self.refresh(force: true)
+                self.stateLock.lock()
+                let generation = self.rebuildGeneration
+                self.stateLock.unlock()
+                self.dimmingSwitches[id] = generation
+            }
         }
     }
 
-    /// Moves one display between the DDC and the gamma route by hand. Clearing
-    /// the cached write-only verdict matters as much as the preference itself:
-    /// turning the choice back off has to let the channel be probed again
-    /// rather than reuse the answer that pinned the display here.
-    func setSoftwareDimmingPreferred(_ preferred: Bool, for id: CGDirectDisplayID) {
+    // MARK: - Saved levels
+
+    /// Folds a drag into one write to the preferences, half a second after
+    /// the last change. Main thread only.
+    private func scheduleLevelSave() {
+        levelSaveWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.saveLevels() }
+        levelSaveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    private func saveLevels() {
+        levelSaveWork?.cancel()
+        levelSaveWork = nil
         stateLock.lock()
-        let pathKey = routes[id]?.ddcPathKey
-        if pathKey != nil {
-            pendingLevels.removeValue(forKey: id)
-            if !preferred {
-                lastApplied[id] = nil
-                levelKnownAt[id] = nil
-            }
-        }
+        let levels = savedLevels
         stateLock.unlock()
-        guard let pathKey else { return }
-        ddcPendingSteps.removeValue(forKey: id)
         let defaults = UserDefaults.standard
-        let stored = defaults.stringArray(forKey: DefaultsKey.brightnessForcedSoftwarePaths) ?? []
-        let updated = BrightnessSupport.updatedWriteOnlyDDCPaths(
-            stored, path: pathKey, isWriteOnly: preferred)
-        if updated != stored {
-            defaults.set(updated, forKey: DefaultsKey.brightnessForcedSoftwarePaths)
-        }
-        forgetWriteOnlyDDCPath(pathKey)
-        Self.log.log("display \(id) software dimming preferred \(preferred)")
-        guard !preferred else {
-            refresh(force: true)
-            return
-        }
-        // Handing the display back to DDC has to hand the picture back with
-        // it. The scaled curve belongs to this app, and the level behind it
-        // describes the gamma route, not the monitor: left in place they show
-        // a dark screen the monitor's own controls cannot explain, and the
-        // first write to the panel then dims what is already dimmed. The
-        // curve goes back before the rebuild, so the probe reads a display
-        // showing its own picture.
-        workQueue.async { [weak self] in
-            guard let self else { return }
-            self.applySoftwareDim(id, value: 1)
-            DispatchQueue.main.async { [weak self] in self?.refresh(force: true) }
-        }
+        guard levels != BrightnessSupport.displayLevels(
+            from: defaults.dictionary(forKey: DefaultsKey.brightnessDisplayLevels)) else { return }
+        defaults.set(BrightnessSupport.storedDisplayLevels(levels),
+                     forKey: DefaultsKey.brightnessDisplayLevels)
     }
 
     /// Write-only verdicts with the date each was recorded, one entry per
@@ -3001,8 +2956,8 @@ final class BrightnessService: ObservableObject {
     /// path key, in the same dated format as the write-only store: a channel
     /// that answers reads and accepts writes without applying them. This is
     /// a verdict about the channel, never a person's dimming choice, so it
-    /// lives in its own store and stays out of the user's forced software
-    /// and extended dimming preferences.
+    /// lives in its own store and stays out of the user's extra dimming
+    /// preference.
     private static let nonApplyingVerdictsKey = "brightnessDDCNonApplyingVerdicts"
 
     private func nonApplyingDDCVerdicts() -> [String: Date] {
@@ -3036,7 +2991,7 @@ final class BrightnessService: ObservableObject {
     /// display's connection and classifies the channel again right away.
     /// The verdicts also expire on their own, but a person watching a dead
     /// slider should not have to wait for that. Explicit choices stay put:
-    /// forced software and extended dimming are the user's, not the cache's.
+    /// extra dimming is the user's, not the cache's.
     func retryDDCClassification(for id: CGDirectDisplayID) {
         stateLock.lock()
         let pathKey = routes[id]?.ddcPathKey
