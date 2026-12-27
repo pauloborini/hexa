@@ -97,7 +97,7 @@ extension Strings {
 
         notifySessionEndedTitle: "세션이 끝났습니다",
         notifySessionEndedBody: "설정한 시간이 지났습니다. Mac이 다시 평소처럼 절전 모드로 전환됩니다.",
-        notifyBatteryTitle: "Hexa를 껐습니다",
+        notifyBatteryTitle: "절전 방지를 껐습니다",
         notifyBatteryBody: "배터리 잔량이 낮습니다. 충전을 보호하기 위해 일반 절전 모드로 되돌렸습니다.",
         adminPromptClamshellOn: "덮개를 닫아도 계속 사용하려면 Hexa에 관리자 암호가 필요합니다.",
         adminPromptClamshellOff: "Mac의 일반 절전 모드를 복원하려면 관리자 암호가 필요합니다.",
@@ -118,7 +118,7 @@ extension Strings {
         releaseNotesOnUpdateToggle: "업데이트 후 새로운 기능 보기",
         minimalWindowPreviews: "간결한 미리보기",
         minimalWindowPreviewsCaption: "Dock 및 전환기 미리보기에서 제목, 버튼, 장식을 숨깁니다. 선택 표시는 유지됩니다.",
-        settingsGroupFeatures: "리소스",
+        settingsGroupFeatures: "기능",
         advancedResetSection: "권한",
         advancedResetDescription: "Hexa에 허용한 모든 권한(손쉬운 사용, 화면 녹화, 전체 디스크 접근 등), 로그인 항목 및 덮개 닫힘 모드 규칙을 제거합니다. 처음부터 다시 시작하거나 앱을 삭제하기 전에 유용합니다. 앱은 설치된 상태로 유지됩니다.",
         advancedClearButton: "모든 권한 지우기",

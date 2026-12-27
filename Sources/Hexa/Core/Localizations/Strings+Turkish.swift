@@ -97,7 +97,7 @@ extension Strings {
 
         notifySessionEndedTitle: "Oturum bitti",
         notifySessionEndedBody: "Süre doldu. Mac yeniden normal şekilde uyuyacak.",
-        notifyBatteryTitle: "Hexa devre dışı",
+        notifyBatteryTitle: "“Uyanık tut” kapatıldı",
         notifyBatteryBody: "Pil düşük. Şarjı korumak için normal uyku geri yüklendi.",
         adminPromptClamshellOn: "Hexa’in, Mac’i kapak kapalıyken çalıştırmak için parolana ihtiyacı var.",
         adminPromptClamshellOff: "Hexa’in, Mac’in normal uykusunu geri yüklemek için parolana ihtiyacı var.",
@@ -118,7 +118,7 @@ extension Strings {
         releaseNotesOnUpdateToggle: "Güncellemeden sonra yenilikleri göster",
         minimalWindowPreviews: "Sade önizlemeler",
         minimalWindowPreviewsCaption: "Dock ve değiştirici önizlemelerinde başlıkları, düğmeleri ve süslemeleri gizler. Seçim görünür kalır.",
-        settingsGroupFeatures: "Kaynaklar",
+        settingsGroupFeatures: "Özellikler",
         advancedResetSection: "İzinler",
         advancedResetDescription: "Hexa’e verdiğin tüm izinleri (Erişilebilirlik, Ekran Kaydı, Tam Disk Erişimi ve diğerleri), oturum açma öğesini ve kapak kapalı kuralını kaldırır. Sıfırdan başlamak veya kaldırmadan önce temizlemek için kullanışlıdır. Uygulama yüklü kalır.",
         advancedClearButton: "Tüm izinleri temizle",

@@ -422,6 +422,7 @@ private struct OnboardingModuleRow: View {
         case .dockDisplayLock: return "panel-bottom"
         case .menuBarHiding: return "menubar.dock.rectangle"
         case .windowManager: return "layout-grid"
+        case .cleaningMode: return "lock.display"
         case .screenCapture: return "camera.viewfinder"
         }
     }

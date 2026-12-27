@@ -35,9 +35,13 @@ struct MenuBarSettings: View {
     @AppStorage(DefaultsKey.panelUtilityAppUpdates) private var showAppUpdates = true
     @AppStorage(DefaultsKey.panelUtilityPortManager) private var showPortManager = true
     @AppStorage(DefaultsKey.panelUtilityKillProcess) private var showKillProcess = true
+    @AppStorage(DefaultsKey.panelUtilityMixer) private var showMixerShortcut = true
     @AppStorage(DefaultsKey.panelUtilityPurgeMemory) private var showPurgeMemory = true
     @AppStorage(DefaultsKey.panelUtilityFlushDNS) private var showFlushDNS = true
     @AppStorage(DefaultsKey.panelQuickBrightness) private var showQuickBrightness = true
+    @AppStorage(DefaultsKey.panelDisplayProfiles) private var showDisplayProfiles = false
+    @AppStorage(DefaultsKey.panelQuickSound) private var showQuickSound = false
+    @AppStorage(DefaultsKey.panelUtilityCleaningMode) private var showCleaningMode = false
 
     // Command center monitoring cards
     @AppStorage(DefaultsKey.monitorShowSystem) private var showSystem = true
@@ -201,6 +205,16 @@ struct MenuBarSettings: View {
                     Toggle(FeatureStrings.killProcess(l10n.language).pageTitle, isOn: $showKillProcess).labelsHidden()
                 }
             }
+            if AppFeature.mixer.isAvailable {
+                SettingsRow(symbol: AppFeature.mixer.symbolName, title: l10n.s.mixerSection) {
+                    Toggle(l10n.s.mixerSection, isOn: $showMixerShortcut).labelsHidden()
+                }
+            }
+            if AppFeature.cleaningMode.isAvailable {
+                SettingsRow(symbol: AppFeature.cleaningMode.symbolName, title: l10n.s.cleaningMenuItem) {
+                    Toggle(l10n.s.cleaningMenuItem, isOn: $showCleaningMode).labelsHidden()
+                }
+            }
             if AppFeature.maintenanceTasks.isAvailable {
                 SettingsRow(symbol: "memorychip", title: FeatureStrings.maintenanceTasks(l10n.language).taskPurgeMemoryTitle) {
                     Toggle(FeatureStrings.maintenanceTasks(l10n.language).taskPurgeMemoryTitle, isOn: $showPurgeMemory).labelsHidden()
@@ -212,6 +226,16 @@ struct MenuBarSettings: View {
             if AppFeature.brightness.isAvailable {
                 SettingsRow(symbol: "display", title: FeatureStrings.brightness(l10n.language).pageTitle) {
                     Toggle(FeatureStrings.brightness(l10n.language).pageTitle, isOn: $showQuickBrightness).labelsHidden()
+                }
+                let profilesTitle = FeatureStrings.displayProfiles(l10n.language).title
+                SettingsRow(symbol: "display.2", title: profilesTitle) {
+                    Toggle(profilesTitle, isOn: $showDisplayProfiles).labelsHidden()
+                }
+            }
+            if AppFeature.mixer.isAvailable {
+                let soundTitle = FeatureStrings.sound(l10n.language).title
+                SettingsRow(symbol: "speaker.wave.2", title: soundTitle) {
+                    Toggle(soundTitle, isOn: $showQuickSound).labelsHidden()
                 }
             }
         }

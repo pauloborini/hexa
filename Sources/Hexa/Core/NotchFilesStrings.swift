@@ -44,7 +44,7 @@ extension FeatureStrings {
         case .ptBR: return NotchFilesStrings(
             saved: "Salvo",
             downloadsTitle: "Downloads",
-            downloadsDescription: "Veja os arquivos chegando em uma pasta escolhida, direto no Dynamic Island.",
+            downloadsDescription: "Veja os arquivos chegando em uma pasta escolhida, direto na Dynamic Island.",
             downloadsHint: "Escolha a pasta onde seu navegador salva os downloads. Só essa pasta será acompanhada.",
             chooseFolder: "Escolher pasta…",
             folderUnavailable: "A pasta está indisponível. Escolha novamente para recuperar o acesso.",

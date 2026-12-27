@@ -392,6 +392,8 @@ private struct NotchBrightnessControls: View {
                 service.setBrightness($0, for: display.id, showOSD: true)
             }), label: FeatureStrings.notch(l10n.language).brightness)
                 .frame(height: style == .card ? 28 : 24)
+                .disabled(service.isLevelSettling(display.id))
+                .opacity(service.isLevelSettling(display.id) ? 0.5 : 1)
         } else {
             Text(FeatureStrings.brightness(l10n.language).noDisplays)
                 .font(.hexaManrope(size: 10)).foregroundStyle(HexaTheme.fgSecondary).lineLimit(2)

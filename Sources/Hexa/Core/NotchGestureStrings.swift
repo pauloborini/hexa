@@ -18,8 +18,8 @@ extension FeatureStrings {
             description: "Open and close the Dynamic Island with scrolling, and swipe to change tracks.",
             hint: "Scroll down to open. Scroll up over the top row to close. Swipe left or right over the music to change tracks. Lists keep their own scrolling.")
         case .ptBR: return NotchGestureStrings(
-            title: "Gestos do Dynamic Island",
-            description: "Abra e feche o Dynamic Island com a rolagem e deslize para trocar de música.",
+            title: "Gestos da Dynamic Island",
+            description: "Abra e feche a Dynamic Island com a rolagem e deslize para trocar de música.",
             hint: "Role para baixo para abrir. Role para cima sobre a faixa superior para fechar. Deslize para os lados sobre a música para trocar de faixa. As listas mantêm a própria rolagem.")
         case .es: return NotchGestureStrings(
             title: "Gestos del Dynamic Island",

@@ -560,7 +560,7 @@ extension ScreenshotFeatureStrings {
         previewDestinationLabel: "Destino da prévia",
         previewDestinationNotch: "Dynamic Island",
         previewDestinationScreen: "Na tela",
-        previewNotchDisabledNote: "O Dynamic Island precisa estar ativado e aceitar capturas para exibir a prévia. Sem isso, a prévia aparece na tela.",
+        previewNotchDisabledNote: "A Dynamic Island precisa estar ativada e aceitar capturas para exibir a prévia. Sem isso, a prévia aparece na tela.",
         defaultActionNone: "Perguntar sempre",
         defaultActionSaveAndCopy: "Salvar e Copiar",
         captureFailed: "Não foi possível capturar a tela",

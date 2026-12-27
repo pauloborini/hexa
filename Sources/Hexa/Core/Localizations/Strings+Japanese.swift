@@ -97,7 +97,7 @@ extension Strings {
 
         notifySessionEndedTitle: "セッションが終了しました",
         notifySessionEndedBody: "時間になりました。Mac は再び通常どおりスリープします。",
-        notifyBatteryTitle: "Hexa をオフにしました",
+        notifyBatteryTitle: "スリープ防止をオフにしました",
         notifyBatteryBody: "バッテリー残量が少なくなりました。充電を保護するため通常のスリープに戻しました。",
         adminPromptClamshellOn: "ふたを閉じても続けるには、Hexa にパスワードが必要です。",
         adminPromptClamshellOff: "Mac の通常のスリープを元に戻すにはパスワードが必要です。",
@@ -118,7 +118,7 @@ extension Strings {
         releaseNotesOnUpdateToggle: "アップデート後に新機能を表示",
         minimalWindowPreviews: "シンプルなプレビュー",
         minimalWindowPreviewsCaption: "Dockとスイッチャーのプレビューで、タイトル、ボタン、装飾を非表示にします。選択表示は残ります。",
-        settingsGroupFeatures: "リソース",
+        settingsGroupFeatures: "機能",
         advancedResetSection: "アクセス権",
         advancedResetDescription: "Hexa に許可したすべてのアクセス権（アクセシビリティ、画面収録、フルディスクアクセスなど）、ログイン項目、ふたを閉じたモードのルールを削除します。最初からやり直すときや、アンインストールの前に便利です。アプリはインストールされたまま残ります。",
         advancedClearButton: "すべてのアクセス権を消去",

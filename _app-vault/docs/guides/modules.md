@@ -2,9 +2,9 @@
 
 O Hexa reúne os módulos especializados do escopo (DEC-001) em uma única aplicação nativa para macOS, eliminando a necessidade de múltiplos utilitários dispersos.
 
-Cada módulo foi construído sob o princípio de operação sob demanda (DEC-002): painéis e varreduras só rodam quando abertos ou pedidos, sem polling em fundo. As únicas exceções são as nominadas no próprio DEC-002 (atividades da Dynamic Island habilitada, sessão ativa do Fan Control, observadores do Mixer e agendamento do Cleaner configurado pelo usuário) e as leituras opt-in na menu bar (DEC-003).
+Cada módulo foi construído sob o princípio de operação sob demanda (DEC-002): painéis e varreduras só rodam quando abertos ou pedidos, sem polling em fundo. As únicas exceções são as nominadas no próprio DEC-002 (atividades da Dynamic Island habilitada, sessão ativa do Fan Control, observadores do Mixer e agendamento da Limpeza configurado pelo usuário) e as leituras opt-in na barra de menus (DEC-003).
 
-Os módulos são instalados e desinstalados em **Recursos > Catálogo**; a finalidade de cada permissão e os módulos que a usam ficam em **Recursos > Permissões**. Kill Process, Port Manager, Fan Control, Dock em uma tela, Ícones da menu bar, Gerenciador de janelas e Gerenciador de Inicialização vêm desinstalados por padrão (DEC-050).
+Os módulos são instalados e desinstalados em **Recursos > Catálogo**; a finalidade de cada permissão e os módulos que a usam ficam em **Recursos > Permissões**. Kill Process, Port Manager, Fan Control, Dock em uma tela, Ícones da barra de menus, Gerenciador de janelas, Gerenciador de Inicialização e Modo de limpeza vêm desinstalados por padrão (DEC-050).
 
 ---
 
@@ -52,15 +52,15 @@ Desinstalação profunda de aplicativos do macOS, garantindo que nenhum resíduo
 - **Motivo da Associação:** Cada sobra explica por que foi ligada ao app (grupo assinado, metadados do container, Bundle ID ou correspondência por nome).
 - **Atalho "Selecionar Tudo":** Permite marcar de uma só vez todos os arquivos residuais detectados para remoção rápida.
 - **Exclusão Segura:** Move os itens para a Lixeira do macOS. O que a Lixeira não consegue mover (itens de outro dono ou em `/Library`) vai em um único lote ao Finder, que pede a senha de administrador. Apps instalados pelo Homebrew são removidos pelo `brew`; quando ele pede senha, a desinstalação é concluída no Terminal.
-- **Falhas e Histórico:** A remoção lista os itens que falharam com o motivo. "Remoções recentes" mostra as últimas desinstalações na janela principal e no painel da menu bar.
+- **Falhas e Histórico:** A remoção lista os itens que falharam com o motivo. "Remoções recentes" mostra as últimas desinstalações na janela principal e na central de comando.
 
 ---
 
-## 4. Cleaner e Tarefas de Manutenção
+## 4. Limpeza e Tarefas de Manutenção
 
 Combina ferramentas de higienização de disco e utilitários de manutenção do sistema operacional:
 
-### Cleaner
+### Limpeza
 - Localização de restos de apps desinstalados, itens de início órfãos, caches, registros, lixo de desenvolvimento (compilações e simuladores do Xcode), caches e dados de sites dos navegadores, backups de iPhone, capturas de tela esquecidas, caches de pacotes e a Lixeira. Os itens removidos vão para a Lixeira.
 - **Arquivos Grandes e Antigos:** Lista os arquivos do Mac por tamanho e idade; nada vem marcado.
 - **Conversas Antigas do Claude Code (DEC-020):** Varredura segura da pasta `~/.claude/projects`, identificando pares `<uuid>.jsonl` e suas respectivas subpastas `<uuid>/`.
@@ -70,7 +70,7 @@ Combina ferramentas de higienização de disco e utilitários de manutenção do
 - **Limpezas Recentes:** Histórico das limpezas manuais, agendadas e de arquivos grandes, com resumo do que foi movido, liberado permanentemente e do que falhou.
 - **Lista de Ignorados:** Um item pode ser marcado com "Ignorar nas próximas varreduras" e passa a ser pulado até ser restaurado na lista de ignorados dos Ajustes, que também pode ser esvaziada por inteiro.
 - **Arquivos Grandes:** Além de tamanho e idade, oferece filtros por pasta e tipo (vídeo, áudio, imagem, arquivo compactado, documento, pacote, outro) e ordenação (maior tamanho, mais antigos, mais recentes), aplicados em memória sem um novo scan. A seleção é conferida de novo antes de remover.
-- **Onde está o Espaço:** Mapa somente leitura dos maiores consumidores de disco, medido só quando o usuário pede. Abrir uma pasta desce um nível na hierarquia; o mapa nunca remove nada diretamente e oferece atalhos para o Cleaner, Arquivos Grandes e Modelos de IA locais.
+- **Onde está o Espaço:** Mapa somente leitura dos maiores consumidores de disco, medido só quando o usuário pede. Abrir uma pasta desce um nível na hierarquia; o mapa nunca remove nada diretamente e oferece atalhos para a Limpeza, Arquivos Grandes e Modelos de IA locais.
 - **Modelos de IA Locais:** Modelos do LM Studio, Hugging Face e Ollama são encontrados somente quando o usuário pede. Nada vem marcado; um aviso aparece quando o app que usa o modelo está em execução; blobs compartilhados entre modelos ficam de fora; pastas protegidas (`.codex`, `.gemini`, Cursor, `.zcode`, VMs do Claude e simuladores do Xcode) são somente leitura. A remoção vai para a Lixeira após confirmação.
 - **Motivos de Falha:** Itens que não puderam ser removidos mostram o motivo, com nota sobre Acesso Total ao Disco quando ele se aplica.
 
@@ -123,6 +123,8 @@ Ajuste individual de volume por aplicativo sem instalação de drivers invasivos
 
 - **Tecnologia sem Driver de Áudio:** Controla o volume de cada aplicativo diretamente via CoreAudio, sem instalar extensões de kernel (kexts) ou softwares virtuais que possam afetar a estabilidade do sistema operacional. Usa a permissão de áudio dos aplicativos.
 - **Volume e Saída por App:** Cada aplicativo vai de 0 a 200% e pode tocar em um dispositivo de saída próprio.
+- **Saída e Entrada do Sistema (DEC-057):** A tela do Mixer troca a saída e a entrada de som do Mac, sempre em separado. O Hexa não lê o áudio da entrada e não pede acesso ao microfone.
+- **Som na Central de Comando (DEC-057):** Bloco opcional com volume, mudo e um menu para a saída e outro para a entrada. Marque os dispositivos que devem aparecer nos menus; sem nenhum marcado, aparecem todos.
 - **Persistência de Níveis:** Os volumes definidos para cada software são lembrados e reaplicados automaticamente assim que o programa volta a ser executado.
 - **Recuperação de Áudio Pós-Sono (DEC-002):** Caso um aplicativo com volume alterado esteja reproduzindo som, o módulo realiza uma verificação leve a cada 1,5 segundos para detectar e recuperar canais de áudio que tenham congelado após a suspensão do Mac. A verificação encerra-se assim que o áudio cessa.
 
@@ -159,7 +161,8 @@ Central integrada para controle de monitores múltiplos (tela **Telas** no app):
 
 - **Tela Interna e Telas Apple:** Brilho pelo controle de brilho do próprio sistema.
 - **Monitores Externos via DDC/CI:** Envia comandos de controle de tela (Display Data Channel) diretamente aos monitores conectados via HDMI (incluindo adaptadores HDMI integrados, com retorno automático para DDC quando voltam a responder), DisplayPort ou Thunderbolt, permitindo alterar o brilho físico do monitor externo pelas teclas de brilho ou atalhos globais.
-- **Escurecimento por Software (Software Dimming - DEC-013):** Para telas cuja conexão não aceita DDC (certos adaptadores HDMI, TVs), o controle escurece a própria imagem pela curva de gama. Em monitores DDC, uma faixa opcional por software estende o escurecimento abaixo do mínimo do monitor.
+- **Escurecimento por Software (Software Dimming - DEC-013):** Para telas cuja conexão não aceita DDC (certos adaptadores HDMI, TVs), o controle escurece a própria imagem pela curva de gama. Em monitores DDC, o botão **Escurecimento extra** (na tela **Telas** e na central de comando) mantém o monitor no nível em que estava e passa o controle para a imagem; o nível do monitor e o da imagem ficam salvos separadamente.
+- **Perfis de Tela (DEC-056):** Ajuste as telas e use **Salvar como perfil** para guardar o nível de cada monitor, o nível da imagem e o escurecimento extra. São até 4 perfis, cada um com atalho opcional (padrões ⌃⌥⌘6 a ⌃⌥⌘9), e eles podem aparecer como botões no bloco de brilho da central de comando. O lápis abre a edição, com nome, troca dos níveis salvos e exclusão. Os controles de brilho esperam até o perfil terminar de ser aplicado. Telas desconectadas são ignoradas. Os botões e os atalhos vêm desligados.
 - **Ligar e Desligar Telas:** Cada tela conectada pode ser desligada e religada pelo app, sem alterar o arranjo de telas salvo no sistema.
 - **Sem Hacks Arriscados:** O módulo não realiza elevação artificial de brilho acima do teto XDR nem altera parâmetros arriscados do painel.
 
@@ -210,13 +213,13 @@ Mantém o Dock na tela escolhida quando há mais de um monitor:
 
 ---
 
-## 14. Ícones da Menu Bar
+## 14. Ícones da Barra de Menus
 
-Separa os itens de outros apps na menu bar em seções visível e oculta (DEC-041):
+Separa os itens de outros apps na barra de menus em seções visível e oculta (DEC-041):
 
-- **Fronteira pelo Chevron:** O módulo adiciona um chevron à menu bar. Os itens de outros apps à esquerda dele ficam ocultos; os da direita, sempre visíveis. Os itens são movidos entre as seções segurando Command e arrastando através do chevron. A ocultação vale por app: se um app tem um item na seção visível, todos os itens dele ficam visíveis.
+- **Fronteira pelo Chevron:** O módulo adiciona um chevron à barra de menus. Os itens de outros apps à esquerda dele ficam ocultos; os da direita, sempre visíveis. Os itens são movidos entre as seções segurando Command e arrastando através do chevron. A ocultação vale por app: se um app tem um item na seção visível, todos os itens dele ficam visíveis.
 - **Revelar e Recolher:** O módulo inicia recolhido. Um clique no chevron mostra os itens ocultos; outro clique recolhe na hora. O chevron mostra `<` recolhido e `>` aberto.
-- **Prazo de Recolhimento:** Instantâneo, 5 segundos (padrão) ou 10 segundos. Instantâneo recolhe ao clicar fora da menu bar ou pressionar Escape; com prazo, cada clique na menu bar reinicia a contagem, e Escape também recolhe.
+- **Prazo de Recolhimento:** Instantâneo, 5 segundos (padrão) ou 10 segundos. Instantâneo recolhe ao clicar fora da barra de menus ou pressionar Escape; com prazo, cada clique na barra de menus reinicia a contagem, e Escape também recolhe.
 - **Segurança:** Itens cuja identidade ou posição não puder ser lida ficam visíveis. Desligar o módulo libera todos os itens.
 - **macOS 27 ou mais novo:** Usa uma restrição de visibilidade do próprio sistema, que exige Acessibilidade e só funciona em build assinado com Developer ID; em outro build o módulo avisa que não pode ocultar com segurança. Os itens do próprio macOS (Central de Controle, Tocando Agora, relógio etc.) ficam sempre visíveis. Com a seção oculta recolhida, um clique no relógio abre a Central de Notificações e revela os ícones ocultos enquanto ela estiver aberta; ao fechar, eles voltam a ficar ocultos, salvo se o fechamento vier de um clique fora do relógio, caso em que passam a seguir o prazo normal de DEC-041 (DEC-053).
 - **Até o macOS 26:** Usa um separador que, recolhido, empurra para fora da tela os itens à esquerda dele.
@@ -248,6 +251,17 @@ Lista os LaunchAgents e LaunchDaemons que iniciam com o Mac e permite desligar o
 
 ---
 
+## 17. Modo de Limpeza
+
+Bloqueia a entrada do Mac para você limpar teclado, trackpad e telas sem acionar nada (DEC-058):
+
+- **O que bloqueia:** Teclado, trackpad e mouse, com todas as telas pretas durante a sessão. O botão de ligar e o Touch ID continuam funcionando, porque o macOS não permite que um app os bloqueie.
+- **Como sair:** Segure **Esc** e **Return** por 3 segundos. A sessão também termina sozinha depois de 3 minutos, e quando o Mac repousa ou bloqueia a tela.
+- **Quando não começa:** Se a permissão de Acessibilidade faltar, se outro app estiver protegendo um campo de senha ou se o bloqueio falhar, as telas não escurecem e o módulo mostra o motivo.
+- **Atalho na central de comando:** O botão nas ações rápidas é opcional e vem desligado.
+
+---
+
 ## Atualização do Hexa (DEC-012, DEC-045 a DEC-049)
 
 Na tela **Sobre**, o botão **Verificar atualizações** consulta o feed do GitHub somente quando você pede (DEC-012). A tela mostra o estado da busca: procurando, versão mais recente, atualização disponível, falha na verificação ou build de desenvolvimento, que não consulta o feed público. Quando há uma versão nova, o diálogo padrão do Sparkle pede sua confirmação, e a instalação só começa depois dela. Antes de substituir o app, a atualização é validada pela assinatura EdDSA, além da assinatura Apple e da notarização (DEC-045).
@@ -260,11 +274,11 @@ Na tela **Sobre**, o botão **Verificar atualizações** consulta o feed do GitH
 
 ## Backup de Ajustes (Avançado, DEC-051)
 
-Em **Avançado**, o botão **Exportar configurações** grava as preferências do Hexa em um arquivo `Hexa Settings.plist`. **Importar configurações** substitui as configurações atuais pelas do arquivo e reinicia o app. Antes disso, uma cópia das configurações atuais fica guardada, e **Restaurar configurações anteriores** a devolve.
+Em **Avançado**, o botão **Exportar ajustes** grava as preferências do Hexa em um arquivo `Hexa Settings.plist`. **Importar ajustes** substitui os ajustes atuais pelos do arquivo e reinicia o app. Antes disso, uma cópia dos ajustes atuais fica guardada, e **Restaurar ajustes anteriores** os devolve.
 
-- Não viajam no arquivo: “Iniciar junto com o Mac”, as permissões do macOS, as pastas escolhidas (capturas e Downloads) e o estado local de cada Mac, como as telas desligadas e a capacidade DDC dos monitores.
+- Não viajam no arquivo: “Iniciar junto com o Mac”, as permissões do macOS, as pastas escolhidas (capturas e Downloads) e o estado local de cada Mac, como as telas desligadas, os perfis de tela e a capacidade DDC dos monitores.
 - Atalhos do macOS que o Hexa assumiu voltam ao macOS na importação; reativá-los na máquina de destino é uma escolha nova.
-- Se o arquivo não tiver configurações da Dynamic Island, as desta máquina são mantidas.
+- Se o arquivo não tiver ajustes da Dynamic Island, os desta máquina são mantidos.
 
 ---
 

@@ -34,6 +34,7 @@ struct BrightnessSection: View {
                         cardContent
                     }
                     if screenControlEnabled {
+                        DisplayProfilesSection()
                         HexaSection(strings.optionsTitle) {
                             optionsContent
                         }
@@ -238,9 +239,7 @@ struct BrightnessSection: View {
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
                 if display.isActive, display.method != nil {
-                    Text("\(Int((display.brightness * 100).rounded()))%")
-                        .font(.hexa(.data))
-                        .foregroundStyle(HexaTheme.fgSecondary)
+                    BrightnessReadout(display: display)
                 } else if !display.isActive {
                     Text(strings.displayOff)
                         .font(.hexa(.body))
@@ -251,13 +250,13 @@ struct BrightnessSection: View {
             if display.isActive, display.method != nil {
                 Slider(value: brightnessBinding(display), in: 0...1)
                     .controlSize(.small)
-                    .disabled(service.isDisplayPending(display.id))
+                    .disabled(service.isBrightnessPending(display.id))
                     .accessibilityLabel(displayLabel(display))
             }
             if display.isActive, !display.isBuiltIn, display.method != nil {
                 routeFooter(display)
             }
-            SoftwareDimmingButton(display: display, compact: compactControls)
+            ExtraDimmingButton(display: display, compact: compactControls)
             if service.displayControlFailureDisplayID == display.id,
                let failure = service.displayControlFailure {
                 Text(displayControlFailureText(failure, strings: strings))
@@ -361,59 +360,95 @@ struct BrightnessSection: View {
     }
 }
 
-/// Shared routing choice, on every surface that shows the display rows: the
-/// slider is just as dead on the Energy page as in the panel, so the way out
-/// has to be there too.
-///
-/// On readable DDC displays, the choice extends the slider below the panel's
-/// hardware minimum; the page offers it, and the compact panel keeps only the
-/// write-only fallback so the quick surface stays short. Either choice stays
-/// visible until cleared.
-struct SoftwareDimmingButton: View {
+/// The slider's percentage, or a spinner while the display is on its way to
+/// another level: the values in between are not where it will stop.
+struct BrightnessReadout: View {
+    @ObservedObject private var service = BrightnessService.shared
+    let display: BrightnessDisplay
+
+    var body: some View {
+        let isSettling = service.isLevelSettling(display.id)
+        Text("\(BrightnessSupport.wholePercent(display.brightness))%")
+            .font(.hexa(.data))
+            .monospacedDigit()
+            .foregroundStyle(HexaTheme.fgSecondary)
+            .opacity(isSettling ? 0 : 1)
+            .frame(minWidth: 38, alignment: .trailing)
+            .overlay(alignment: .trailing) {
+                if isSettling { ProgressView().controlSize(.mini) }
+            }
+    }
+}
+
+/// Extra dimming for one external display, on every surface that shows its
+/// slider. While it is on the slider scales the picture, so the level the
+/// monitor was left at is written beside the button: a full slider would
+/// otherwise read as a monitor at full brightness.
+struct ExtraDimmingButton: View {
+    @FocusState private var focused: Bool
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = BrightnessService.shared
     let display: BrightnessDisplay
     var compact = false
+    /// Shares the slider's own line instead of taking one below it. The
+    /// button stays at the trailing edge, so it does not move when clicked.
+    var inline = false
 
     private var strings: BrightnessFeatureStrings { FeatureStrings.brightness(l10n.language) }
-    private var extendedChosen: Bool { service.extendedDimmingPreferred.contains(display.id) }
-    private var softwareChosen: Bool { service.softwareDimmingPreferred.contains(display.id) }
-    private var chosen: Bool { extendedChosen || softwareChosen }
-    private var usesExtendedDimming: Bool {
-        !softwareChosen && (extendedChosen || (display.method == .ddc && display.readable))
-    }
+    private var chosen: Bool { service.extraDimmingPreferred.contains(display.id) }
 
     private var offered: Bool {
-        guard display.isActive, !display.isBuiltIn, display.canChooseDimming else { return false }
-        if chosen { return true }
-        guard display.method == .ddc else { return false }
-        // The panel keeps only the write-only way out; extra dimming joins it
-        // once it is on.
-        return !(compact && display.readable)
+        display.isActive && !display.isBuiltIn && display.canChooseDimming
+            && (chosen || display.method == .ddc)
     }
 
     var body: some View {
         if offered {
-            Button {
-                if usesExtendedDimming {
-                    service.setExtendedDimmingPreferred(!extendedChosen, for: display.id)
-                } else {
-                    service.setSoftwareDimmingPreferred(!softwareChosen, for: display.id)
+            HStack(spacing: HexaTheme.Spacing.s) {
+                if inline { monitorLevelLabel }
+                Button {
+                    service.setExtraDimming(!chosen, for: display.id)
+                } label: {
+                    HStack(spacing: HexaTheme.Spacing.xs) {
+                        HexaIcons.image(chosen ? "checkmark.circle.fill" : "circle.lefthalf.filled")
+                            .font(compact ? .hexa(.micro) : .hexa(.label))
+                        Text(strings.extraDimming)
+                            .font(compact ? .hexa(.label) : .hexa(.body))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(chosen ? HexaTheme.fgPrimary : HexaTheme.fgSecondary)
+                    .padding(HexaTheme.Spacing.xs)
+                    .overlay {
+                        if focused {
+                            RoundedRectangle(cornerRadius: HexaTheme.Radius.control)
+                                .strokeBorder(HexaTheme.focusRing, lineWidth: 2)
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
-            } label: {
-                HStack(spacing: HexaTheme.Spacing.xs) {
-                    HexaIcons.image(chosen ? "checkmark.circle.fill" : "circle.lefthalf.filled")
-                        .font(compact ? .hexa(.micro) : .hexa(.label))
-                    Text(usesExtendedDimming ? strings.extendedDimming : strings.softwareDimming)
-                        .font(compact ? .hexa(.label) : .hexa(.body))
-                        .lineLimit(1)
+                .buttonStyle(.plain)
+                .focused($focused)
+                .disabled(service.isBrightnessPending(display.id))
+                .accessibilityLabel("\(display.name): \(strings.extraDimming)")
+                .accessibilityAddTraits(chosen ? [.isSelected] : [])
+                if !inline {
+                    Spacer(minLength: HexaTheme.Spacing.xs)
+                    monitorLevelLabel
                 }
-                .foregroundStyle(chosen ? HexaTheme.fgPrimary : HexaTheme.fgSecondary)
             }
-            .buttonStyle(.plain)
-            .disabled(service.isDisplayPending(display.id))
-            .accessibilityLabel("\(display.name): \(usesExtendedDimming ? strings.extendedDimming : strings.softwareDimming)")
-            .accessibilityAddTraits(chosen ? [.isSelected] : [])
+            .fixedSize(horizontal: inline, vertical: false)
+        }
+    }
+
+    @ViewBuilder
+    private var monitorLevelLabel: some View {
+        if chosen, let level = display.monitorLevel {
+            Text(String(format: strings.monitorLevelFormat,
+                        "\(BrightnessSupport.wholePercent(level))%"))
+                .font(.hexa(.label))
+                .monospacedDigit()
+                .foregroundStyle(HexaTheme.fgSecondary)
+                .lineLimit(1)
         }
     }
 }
@@ -450,7 +485,7 @@ struct DisplayPowerButton: View {
                                iconTint: display.isActive ? HexaTheme.fgSecondary : HexaTheme.statusOk) {
                     service.toggleDisplay(display)
                 }
-                .disabled(!enabled)
+                .disabled(!enabled || service.applyingProfileSlot != nil)
                 .help(label)
             }
         }

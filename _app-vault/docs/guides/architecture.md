@@ -31,7 +31,7 @@ O Hexa foi desenhado especificamente para a arquitetura ARM dos Macs modernos:
 A navegação do Hexa elimina janelas dispersas e configurações descentralizadas:
 - Todas as operações completas e ajustes de cada módulo residem em uma janela principal unificada com barra lateral (sidebar).
 - **Alternância Operação / Ajustes no cabeçalho:** Cada tela de módulo possui um seletor no cabeçalho que permite alternar imediatamente entre a visão operacional da ferramenta e as preferências de configuração do módulo, sem necessidade de janelas de preferências secundárias.
-- O painel suspenso da barra de menus (menu bar) serve como superfície de leitura rápida e gatilho de ferramentas sob demanda.
+- A central de comando, que abre no ícone da barra de menus, serve como superfície de leitura rápida e gatilho de ferramentas sob demanda.
 
 ---
 
@@ -67,7 +67,7 @@ Para garantir funcionalidade contínua quando explicitamente solicitado pelo usu
 2. **Atividades Compactas da Dynamic Island:** Quando a Dynamic Island está ligada, as atividades compactas configuradas pelo usuário (acessórios, calendário, downloads, música/equalizador) podem manter observadores, leituras e avisos próprios para atualizar o entalhe físico. Tarefas iniciadas explicitamente, como timer, watch e conversão de arquivos, conservam seu ciclo de vida. Desativar a ilha cancela todos os seus observadores e timers.
 3. **Sessão Ativa do FanControl:** Se o usuário iniciar manualmente uma curva de ventoinha ou modo de resfriamento, o helper mantém heartbeat, watchdog e as leituras necessárias para garantir a integridade térmica do computador enquanto a sessão estiver em vigor. Após uma sessão abandonada, a recuperação pode reativar o helper até confirmar a devolução ao firmware. Sem sessão nem recuperação, não há polling.
 4. **Mixer de Volume por App:** Utiliza observadores baseados em eventos do CoreAudio (sem polling). Quando há um app reproduzindo áudio e com volume personalizado, uma verificação leve a cada 1,5 segundos monitora se o canal de áudio travou após suspensão do Mac. Ela é interrompida assim que os apps entram em silêncio.
-5. **Agendamento de Limpeza do Cleaner:** Apenas se o usuário configurar expressamente uma frequência (diária ou semanal) no agendador (`CleanerScheduler`), o scan e a limpeza dos grupos seguros rodam no máximo uma vez por dia, somente com uma superfície do Hexa visível, com aviso opcional ao final. Sem agendamento explícito (o padrão é desativado), nenhum timer ou observador existe.
+5. **Agendamento da Limpeza:** Apenas se o usuário configurar expressamente uma frequência (diária ou semanal) no agendador (`CleanerScheduler`), o scan e a limpeza dos grupos seguros rodam no máximo uma vez por dia, somente com uma superfície do Hexa visível, com aviso opcional ao final. Sem agendamento explícito (o padrão é desativado), nenhum timer ou observador existe.
 6. **Preparação do OCR da Tela:** Com o OCR instalado, o `ScreenTextService` faz uma única leitura de uma imagem mínima no nível `.accurate` ao abrir o app e a cada ativação do módulo, disparando a compilação do modelo de reconhecimento do macOS antes da primeira captura. É uma preparação por processo e por ativação: sem repetição, timer ou observação, e desativar o módulo zera o estado.
 
 ---

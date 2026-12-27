@@ -63,6 +63,8 @@ struct MixerSection: View {
     private var workspaceControls: some View {
         VStack(alignment: .leading, spacing: HexaTheme.Spacing.l) {
             HexaSection(l10n.s.mixerSystemOutputTitle) { audioDevicesSection }
+            SoundInputSection()
+            SoundPanelSettings()
             // Sem rótulo: o título da página já está no scaffold (DEC-017).
             HexaCard {
                 if !AppVolumeMixer.isSupported { emptyLabel(l10n.s.mixerUnavailable) }

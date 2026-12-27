@@ -56,11 +56,14 @@ enum ResponsibleProcess {
     /// A simulated app answers to the CoreSimulator trampoline, not to any
     /// regular app; bill it to the app that shows the simulator.
     private static func simulatorHost(responsible: pid_t) -> NSRunningApplication? {
-        guard NSRunningApplication(processIdentifier: responsible)?.bundleIdentifier
-                == MixerRoutingSupport.simulatorTrampolineBundleIdentifier else { return nil }
-        return MixerRoutingSupport.simulatorHostBundleIdentifiers.lazy
-            .compactMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }
-            .first
+        let runningHostIDs = MixerRoutingSupport.simulatorHostBundleIdentifiers.compactMap { identifier in
+            NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first?.bundleIdentifier
+        }
+        guard let hostIdentifier = MixerRoutingSupport.simulatorHostIdentifier(
+            responsibleBundleIdentifier: NSRunningApplication(processIdentifier: responsible)?.bundleIdentifier,
+            runningBundleIdentifiers: runningHostIDs
+        ) else { return nil }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: hostIdentifier).first
     }
 
     private static func parent(of pid: pid_t) -> pid_t {

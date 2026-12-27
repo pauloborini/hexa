@@ -133,6 +133,14 @@ struct GlobalShortcut: Equatable, Hashable {
         keyCode: Int64(kVK_ANSI_Minus), modifiers: [.option, .command])
     static let keyboardBrightnessIncreaseDefault = GlobalShortcut(
         keyCode: Int64(kVK_ANSI_Equal), modifiers: [.option, .command])
+    static let displayProfile1Default = GlobalShortcut(
+        keyCode: Int64(kVK_ANSI_6), modifiers: [.control, .option, .command])
+    static let displayProfile2Default = GlobalShortcut(
+        keyCode: Int64(kVK_ANSI_7), modifiers: [.control, .option, .command])
+    static let displayProfile3Default = GlobalShortcut(
+        keyCode: Int64(kVK_ANSI_8), modifiers: [.control, .option, .command])
+    static let displayProfile4Default = GlobalShortcut(
+        keyCode: Int64(kVK_ANSI_9), modifiers: [.control, .option, .command])
     static let windowLayoutLeftDefault = GlobalShortcut(keyCode: Int64(kVK_LeftArrow),
                                                         modifiers: [.control, .option])
     static let windowLayoutRightDefault = GlobalShortcut(keyCode: Int64(kVK_RightArrow),
@@ -668,8 +676,21 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     case keyboardBrightnessDecrease
     case keyboardBrightnessIncrease
     case menuBarHiding
+    case displayProfile1
+    case displayProfile2
+    case displayProfile3
+    case displayProfile4
 
     var id: String { storageKey }
+
+    /// The role of a display profile's fixed position.
+    static func displayProfile(_ slot: Int) -> GlobalShortcutRole {
+        displayProfiles[slot]
+    }
+
+    static let displayProfiles: [GlobalShortcutRole] = [
+        .displayProfile1, .displayProfile2, .displayProfile3, .displayProfile4,
+    ]
 
     var storageKey: String {
         switch self {
@@ -685,6 +706,10 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessDecrease: return DefaultsKey.keyboardBrightnessDecreaseShortcut
         case .keyboardBrightnessIncrease: return DefaultsKey.keyboardBrightnessIncreaseShortcut
         case .menuBarHiding: return DefaultsKey.menuBarHidingShortcut
+        case .displayProfile1: return DefaultsKey.displayProfile1Shortcut
+        case .displayProfile2: return DefaultsKey.displayProfile2Shortcut
+        case .displayProfile3: return DefaultsKey.displayProfile3Shortcut
+        case .displayProfile4: return DefaultsKey.displayProfile4Shortcut
         }
     }
 
@@ -702,6 +727,10 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessDecrease: return .keyboardBrightnessDecreaseDefault
         case .keyboardBrightnessIncrease: return .keyboardBrightnessIncreaseDefault
         case .menuBarHiding: return .menuBarHidingDefault
+        case .displayProfile1: return .displayProfile1Default
+        case .displayProfile2: return .displayProfile2Default
+        case .displayProfile3: return .displayProfile3Default
+        case .displayProfile4: return .displayProfile4Default
         }
     }
 
@@ -739,6 +768,8 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
             return FeatureStrings.brightness(L10n.shared.language).keyboardBrightnessIncrease
         case .menuBarHiding:
             return FeatureStrings.menuBarHiding(L10n.shared.language).title
+        case .displayProfile1, .displayProfile2, .displayProfile3, .displayProfile4:
+            return FeatureStrings.displayProfiles(L10n.shared.language).title
         }
     }
 
@@ -758,6 +789,8 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessDecrease, .keyboardBrightnessIncrease:
             return [DefaultsKey.keyboardBrightnessShortcutsEnabled]
         case .menuBarHiding: return [DefaultsKey.menuBarHidingEnabled]
+        case .displayProfile1, .displayProfile2, .displayProfile3, .displayProfile4:
+            return [DefaultsKey.brightnessControlEnabled, DefaultsKey.displayProfileShortcutsEnabled]
         }
     }
 
@@ -773,6 +806,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
             return .screenshot
         case .displayBrightnessDecrease, .displayBrightnessIncrease: return .brightness
         case .keyboardBrightnessDecrease, .keyboardBrightnessIncrease: return .brightness
+        case .displayProfile1, .displayProfile2, .displayProfile3, .displayProfile4: return .brightness
         case .menuBarHiding: return .menuBarHiding
         }
     }
@@ -808,7 +842,10 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     }
 
     func isAvailable(using isAvailable: (AppFeature) -> Bool) -> Bool {
-        availabilityFeatures.contains(where: isAvailable)
+        guard availabilityFeatures.contains(where: isAvailable) else { return false }
+        guard let slot = Self.displayProfiles.firstIndex(of: self) else { return true }
+        return requiredEnableKeys.allSatisfy(UserDefaults.standard.bool(forKey:))
+            && DisplayProfileService.shared.profiles.contains { $0.slot == slot }
     }
 
     /// The features whose own shortcuts have to go quiet while the user is

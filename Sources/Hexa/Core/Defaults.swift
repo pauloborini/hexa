@@ -77,6 +77,8 @@ enum DefaultsKey {
     static let mixerLowerVolumeOnHeadphonesDisconnect = "mixerLowerVolumeOnHeadphonesDisconnect"
     static let mixerHeadphonesDisconnectVolumePercent = "mixerHeadphonesDisconnectVolumePercent"
     static let preciseVolumeRollerEnabled = "preciseVolumeRollerEnabled"
+    static let soundFavoriteOutputs = "soundFavoriteOutputs" // [device UID] listed in the command center
+    static let soundFavoriteInputs = "soundFavoriteInputs"
     static let preferredInputDevice = "preferredInputDevice" // audio input device UID
     static let brightnessControlEnabled = "brightnessControlEnabled" // sliders for every display
     static let brightnessKeysEnabled = "brightnessKeysEnabled" // brightness keys act on the display under the pointer
@@ -85,6 +87,12 @@ enum DefaultsKey {
     static let displayBrightnessShortcutsEnabled = "displayBrightnessShortcutsEnabled"
     static let displayBrightnessDecreaseShortcut = "displayBrightnessDecreaseShortcut"
     static let displayBrightnessIncreaseShortcut = "displayBrightnessIncreaseShortcut"
+    static let displayProfiles = "displayProfiles" // JSON of [DisplayProfile]
+    static let displayProfileShortcutsEnabled = "displayProfileShortcutsEnabled"
+    static let displayProfile1Shortcut = "displayProfile1Shortcut"
+    static let displayProfile2Shortcut = "displayProfile2Shortcut"
+    static let displayProfile3Shortcut = "displayProfile3Shortcut"
+    static let displayProfile4Shortcut = "displayProfile4Shortcut"
     static let keyboardBrightnessShortcutsEnabled = "keyboardBrightnessShortcutsEnabled"
     static let keyboardBrightnessDecreaseShortcut = "keyboardBrightnessDecreaseShortcut"
     static let keyboardBrightnessIncreaseShortcut = "keyboardBrightnessIncreaseShortcut"
@@ -102,13 +110,11 @@ enum DefaultsKey {
     // Set once the paths cached before built-in HDMI converter target
     // addressing have been dropped.
     static let brightnessDDCHDMIConverterRechecked = "brightnessDDCHDMIConverterRechecked"
-    // Per-monitor connection paths a person has told this app to dim in
-    // software: the only way to know a write-only channel swallows its writes
-    // is to watch the panel, which no probe can do.
+    // Per-monitor connection paths with extra dimming on: the slider scales
+    // the picture and the monitor keeps its own level.
     static let brightnessForcedSoftwarePaths = "brightnessForcedSoftwarePaths"
-    // Per-monitor connections where the lower end of the brightness slider
-    // also dims the picture below the panel's hardware minimum.
-    static let brightnessExtendedDimmingPaths = "brightnessExtendedDimmingPaths"
+    // Last monitor level and picture level of each connection path.
+    static let brightnessDisplayLevels = "brightnessDisplayLevels"
     // Displays this app switched off, so a run that ends without putting them
     // back can be repaired on the next start instead of needing a replug.
     static let displaysSwitchedOff = "displaysSwitchedOff"
@@ -419,9 +425,13 @@ enum DefaultsKey {
     static let recorderSharingEnabled = "recorderSharingEnabled"
     static let panelUtilityPortManager = "panelUtilityPortManager"
     static let panelUtilityKillProcess = "panelUtilityKillProcess"
+    static let panelUtilityMixer = "panelUtilityMixer"
+    static let panelUtilityCleaningMode = "panelUtilityCleaningMode"
     static let panelUtilityPurgeMemory = "panelUtilityPurgeMemory"
     static let panelUtilityFlushDNS = "panelUtilityFlushDNS"
     static let panelQuickBrightness = "panelQuickBrightness"
+    static let panelDisplayProfiles = "panelDisplayProfiles"
+    static let panelQuickSound = "panelQuickSound"
 
     // Window Layout — snapping, global shortcuts and optional pointer gestures.
     static let windowLayoutShortcutsEnabled = "windowLayoutShortcutsEnabled"
@@ -673,6 +683,11 @@ enum Defaults {
         DefaultsKey.displayBrightnessShortcutsEnabled: false,
         DefaultsKey.displayBrightnessDecreaseShortcut: "shift+command:27",
         DefaultsKey.displayBrightnessIncreaseShortcut: "shift+command:24",
+        DefaultsKey.displayProfileShortcutsEnabled: false,
+        DefaultsKey.displayProfile1Shortcut: GlobalShortcut.displayProfile1Default.storageValue,
+        DefaultsKey.displayProfile2Shortcut: GlobalShortcut.displayProfile2Default.storageValue,
+        DefaultsKey.displayProfile3Shortcut: GlobalShortcut.displayProfile3Default.storageValue,
+        DefaultsKey.displayProfile4Shortcut: GlobalShortcut.displayProfile4Default.storageValue,
         DefaultsKey.keyboardBrightnessShortcutsEnabled: false,
         DefaultsKey.keyboardBrightnessDecreaseShortcut: "option+command:27",
         DefaultsKey.keyboardBrightnessIncreaseShortcut: "option+command:24",
@@ -942,9 +957,15 @@ enum Defaults {
         DefaultsKey.recorderSharingEnabled: true,
         DefaultsKey.panelUtilityPortManager: true,
         DefaultsKey.panelUtilityKillProcess: true,
+        DefaultsKey.panelUtilityMixer: true,
+        DefaultsKey.panelUtilityCleaningMode: false,
         DefaultsKey.panelUtilityPurgeMemory: true,
         DefaultsKey.panelUtilityFlushDNS: true,
         DefaultsKey.panelQuickBrightness: true,
+        DefaultsKey.panelDisplayProfiles: false,
+        DefaultsKey.panelQuickSound: false,
+        DefaultsKey.soundFavoriteOutputs: "",
+        DefaultsKey.soundFavoriteInputs: "",
         DefaultsKey.screenshotShowCaptureMenuOnShortcut: true,
         DefaultsKey.recorderShowCaptureMenuOnShortcut: true,
         DefaultsKey.screenOCRShowCaptureMenuOnShortcut: true,
@@ -1077,6 +1098,7 @@ enum Defaults {
         migrateSilentHeadphonesDisconnectVolume(in: defaults)
         recheckBrightnessDDCWriteOnlyPaths(in: defaults)
         recheckBrightnessDDCHDMIConverterPaths(in: defaults)
+        migrateExtendedDimmingPaths(in: defaults)
     }
 
     /// Retire the v1 always-hidden toggle without touching NSStatusItem's
@@ -1184,6 +1206,21 @@ enum Defaults {
         for key in removed {
             defaults.removeObject(forKey: key)
         }
+    }
+
+    /// Extra dimming used to be two separate choices. The one that shared a
+    /// slider with the monitor joins the one that remains.
+    static func migrateExtendedDimmingPaths(in defaults: UserDefaults) {
+        let legacyKey = "brightnessExtendedDimmingPaths"
+        guard let extended = defaults.stringArray(forKey: legacyKey) else { return }
+        let stored = defaults.stringArray(forKey: DefaultsKey.brightnessForcedSoftwarePaths) ?? []
+        let merged = extended.reduce(stored) {
+            BrightnessSupport.updatedWriteOnlyDDCPaths($0, path: $1, isWriteOnly: true)
+        }
+        if merged != stored {
+            defaults.set(merged, forKey: DefaultsKey.brightnessForcedSoftwarePaths)
+        }
+        defaults.removeObject(forKey: legacyKey)
     }
 
     static func migrateBatteryTemperatureVisibility(in defaults: UserDefaults) {

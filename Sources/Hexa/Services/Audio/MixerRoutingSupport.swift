@@ -604,6 +604,15 @@ enum MixerRoutingSupport {
     /// replaced Simulator.app in recent Xcode releases.
     static let simulatorHostBundleIdentifiers = ["com.apple.dt.Devices", "com.apple.iphonesimulator"]
 
+    /// The running host a simulated app's sound is billed to, newest host
+    /// first. Nil unless the responsible process is the simulator
+    /// trampoline and one of the hosts is actually running.
+    static func simulatorHostIdentifier(responsibleBundleIdentifier: String?,
+                                        runningBundleIdentifiers: [String]) -> String? {
+        guard responsibleBundleIdentifier == simulatorTrampolineBundleIdentifier else { return nil }
+        return simulatorHostBundleIdentifiers.first { runningBundleIdentifiers.contains($0) }
+    }
+
     static func needsPersistentFinderRow(showFinder: Bool, hasFinderRow: Bool) -> Bool {
         showFinder && !hasFinderRow
     }

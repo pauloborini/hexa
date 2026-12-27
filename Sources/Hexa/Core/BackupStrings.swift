@@ -49,7 +49,7 @@ extension FeatureStrings {
 extension BackupFeatureStrings {
     static let ko = BackupFeatureStrings(
         title: "백업",
-        description: "설정을 다른 Mac으로 옮기세요. 모든 환경설정을 파일로 내보낸 뒤 그곳에서 가져올 수 있습니다. 시스템 권한, ‘로그인 시 실행’, Hexa가 가져온 macOS 단축키는 각 Mac에 그대로 남습니다.",
+        description: "설정을 다른 Mac으로 옮기세요. 모든 설정을 파일로 내보낸 뒤 그곳에서 가져올 수 있습니다. 시스템 권한, ‘로그인 시 실행’, Hexa가 가져온 macOS 단축키는 각 Mac에 그대로 남습니다.",
         exportButton: "설정 내보내기…",
         importButton: "설정 가져오기…",
         restorePrevious: "이전 설정 복원…",
@@ -84,7 +84,7 @@ extension BackupFeatureStrings {
 extension BackupFeatureStrings {
     static let enUS = BackupFeatureStrings(
         title: "Backup",
-        description: "Take your setup to another Mac: export every preference to a file and import it there. System permissions, “Launch at login” and macOS shortcuts taken over by Hexa stay with each Mac.",
+        description: "Take your setup to another Mac: export every setting to a file and import it there. System permissions, “Launch at login” and macOS shortcuts taken over by Hexa stay with each Mac.",
         exportButton: "Export settings…",
         importButton: "Import settings…",
         restorePrevious: "Restore previous settings…",
@@ -101,24 +101,24 @@ extension BackupFeatureStrings {
 
     static let ptBR = BackupFeatureStrings(
         title: "Backup",
-        description: "Leve sua configuração para outro Mac: exporte todas as preferências para um arquivo e importe lá. As permissões do sistema, “Iniciar junto com o Mac” e os atalhos do macOS assumidos pelo Hexa ficam em cada Mac.",
-        exportButton: "Exportar configurações…",
-        importButton: "Importar configurações…",
-        restorePrevious: "Restaurar configurações anteriores…",
+        description: "Leve seus ajustes para outro Mac: exporte todos para um arquivo e importe lá. As permissões do sistema, “Iniciar junto com o Mac” e os atalhos do macOS assumidos pelo Hexa ficam em cada Mac.",
+        exportButton: "Exportar ajustes…",
+        importButton: "Importar ajustes…",
+        restorePrevious: "Restaurar ajustes anteriores…",
         exported: "Backup salvo",
         exportFailed: "Não foi possível salvar o backup.",
-        importConfirmTitle: "Importar estas configurações?",
-        importConfirmBody: "As configurações atuais são substituídas pelas do arquivo e o app reinicia. Uma cópia das atuais fica guardada, e “Restaurar configurações anteriores” as traz de volta. “Iniciar junto com o Mac” continua como está neste Mac, e os atalhos do macOS assumidos pelo Hexa voltam para o macOS.",
-        importMissingIslandBody: "Este backup não contém configurações da Dynamic Island, então as deste Mac são mantidas. Para copiá-las do outro Mac, exporte novamente nele. As demais configurações são importadas, uma cópia das atuais fica guardada e o app reinicia. “Iniciar junto com o Mac” continua como está, e os atalhos do macOS assumidos pelo Hexa voltam para o macOS.",
+        importConfirmTitle: "Importar estes ajustes?",
+        importConfirmBody: "Os ajustes atuais são substituídos pelos do arquivo e o app reinicia. Uma cópia dos atuais fica guardada, e “Restaurar ajustes anteriores” os traz de volta. “Iniciar junto com o Mac” continua como está neste Mac, e os atalhos do macOS assumidos pelo Hexa voltam para o macOS.",
+        importMissingIslandBody: "Este backup não contém ajustes da Dynamic Island, então os deste Mac são mantidos. Para copiá-los do outro Mac, exporte novamente nele. Os demais ajustes são importados, uma cópia dos atuais fica guardada e o app reinicia. “Iniciar junto com o Mac” continua como está, e os atalhos do macOS assumidos pelo Hexa voltam para o macOS.",
         importAction: "Importar e reiniciar",
         invalidFile: "Este arquivo não é um backup válido do Hexa.",
-        copyNotSaved: "Não foi possível guardar uma cópia das configurações atuais, então nada foi importado.",
-        restartFailed: "As configurações foram importadas, mas o app não conseguiu reiniciar. Saia do Hexa e abra de novo para aplicá-las."
+        copyNotSaved: "Não foi possível guardar uma cópia dos ajustes atuais, então nada foi importado.",
+        restartFailed: "Os ajustes foram importados, mas o app não conseguiu reiniciar. Saia do Hexa e abra de novo para aplicá-los."
     )
 
     static let tr = BackupFeatureStrings(
         title: "Yedek",
-        description: "Kurulumunuzu başka bir Mac’e taşıyın: tüm tercihleri bir dosyaya aktarın ve orada içe aktarın. Sistem izinleri, “Oturum açınca başlat” ve Hexa’nın devraldığı macOS kısayolları her Mac’te kalır.",
+        description: "Kurulumunuzu başka bir Mac’e taşıyın: tüm ayarları bir dosyaya aktarın ve orada içe aktarın. Sistem izinleri, “Oturum açınca başlat” ve Hexa’nın devraldığı macOS kısayolları her Mac’te kalır.",
         exportButton: "Ayarları dışa aktar…",
         importButton: "Ayarları içe aktar…",
         restorePrevious: "Önceki ayarları geri yükle…",
@@ -152,7 +152,7 @@ extension BackupFeatureStrings {
 
     static let es = BackupFeatureStrings(
         title: "Copia de seguridad",
-        description: "Lleva tu configuración a otro Mac: exporta todas las preferencias a un archivo e impórtalo allí. Los permisos del sistema, «Abrir al iniciar sesión» y los atajos de macOS que Hexa toma se quedan en cada Mac.",
+        description: "Lleva tu configuración a otro Mac: exporta todos los ajustes a un archivo e impórtalo allí. Los permisos del sistema, «Abrir al iniciar sesión» y los atajos de macOS que Hexa toma se quedan en cada Mac.",
         exportButton: "Exportar ajustes…",
         importButton: "Importar ajustes…",
         restorePrevious: "Restaurar ajustes anteriores…",
@@ -169,7 +169,7 @@ extension BackupFeatureStrings {
 
     static let sk = BackupFeatureStrings(
         title: "Záloha",
-        description: "Preneste svoje nastavenie na iný Mac: exportujte všetky predvoľby do súboru a importujte ich tam. Systémové oprávnenia, „Spustiť po prihlásení“ a skratky macOS prevzaté aplikáciou Hexa zostávajú na každom Macu.",
+        description: "Preneste svoje nastavenie na iný Mac: exportujte všetky nastavenia do súboru a importujte ich tam. Systémové oprávnenia, „Spustiť po prihlásení“ a skratky macOS prevzaté aplikáciou Hexa zostávajú na každom Macu.",
         exportButton: "Exportovať nastavenia…",
         importButton: "Importovať nastavenia…",
         restorePrevious: "Obnoviť predchádzajúce nastavenia…",
@@ -203,7 +203,7 @@ extension BackupFeatureStrings {
 
     static let fr = BackupFeatureStrings(
         title: "Sauvegarde",
-        description: "Emportez votre configuration sur un autre Mac\u{00A0}: exportez toutes les préférences dans un fichier et importez-le là-bas. Les autorisations système, «\u{00A0}Ouvrir à l’ouverture de session\u{00A0}» et les raccourcis macOS repris par Hexa restent propres à chaque Mac.",
+        description: "Emportez votre configuration sur un autre Mac\u{00A0}: exportez tous les réglages dans un fichier et importez-le là-bas. Les autorisations système, «\u{00A0}Ouvrir à l’ouverture de session\u{00A0}» et les raccourcis macOS repris par Hexa restent propres à chaque Mac.",
         exportButton: "Exporter les réglages…",
         importButton: "Importer les réglages…",
         restorePrevious: "Restaurer les réglages précédents…",
@@ -220,7 +220,7 @@ extension BackupFeatureStrings {
 
     static let it = BackupFeatureStrings(
         title: "Backup",
-        description: "Porta la tua configurazione su un altro Mac: esporta tutte le preferenze in un file e importalo lì. I permessi di sistema, «Apri al login» e le scorciatoie di macOS prese da Hexa restano su ciascun Mac.",
+        description: "Porta la tua configurazione su un altro Mac: esporta tutte le impostazioni in un file e importalo lì. I permessi di sistema, «Apri al login» e le scorciatoie di macOS prese da Hexa restano su ciascun Mac.",
         exportButton: "Esporta impostazioni…",
         importButton: "Importa impostazioni…",
         restorePrevious: "Ripristina impostazioni precedenti…",
@@ -237,7 +237,7 @@ extension BackupFeatureStrings {
 
     static let ja = BackupFeatureStrings(
         title: "バックアップ",
-        description: "設定を別のMacに移せます。すべての環境設定をファイルに書き出し、移行先で読み込んでください。システムの権限、「ログイン時に起動」、Hexaが引き継いだmacOSのショートカットは各Macに残ります。",
+        description: "設定を別のMacに移せます。すべての設定をファイルに書き出し、移行先で読み込んでください。システムの権限、「ログイン時に起動」、Hexaが引き継いだmacOSのショートカットは各Macに残ります。",
         exportButton: "設定を書き出す…",
         importButton: "設定を読み込む…",
         restorePrevious: "以前の設定に戻す…",
@@ -254,7 +254,7 @@ extension BackupFeatureStrings {
 
     static let zhHans = BackupFeatureStrings(
         title: "备份",
-        description: "将你的设置带到另一台 Mac：把所有偏好设置导出为文件，然后在那里导入。系统权限、“登录时启动”以及 Hexa 接管的 macOS 快捷键会留在各自的 Mac 上。",
+        description: "将你的设置带到另一台 Mac：把所有设置导出为文件，然后在那里导入。系统权限、“登录时启动”以及 Hexa 接管的 macOS 快捷键会留在各自的 Mac 上。",
         exportButton: "导出设置…",
         importButton: "导入设置…",
         restorePrevious: "恢复之前的设置…",
@@ -271,7 +271,7 @@ extension BackupFeatureStrings {
 
     static let zhTW = BackupFeatureStrings(
         title: "備份",
-        description: "將你的設定帶到另一台 Mac：把所有偏好設定匯出為檔案，再在那裡匯入。系統權限、「登入時啟動」以及 Hexa 接管的 macOS 快速鍵會留在各自的 Mac 上。",
+        description: "將你的設定帶到另一台 Mac：把所有設定匯出為檔案，再在那裡匯入。系統權限、「登入時啟動」以及 Hexa 接管的 macOS 快速鍵會留在各自的 Mac 上。",
         exportButton: "匯出設定…",
         importButton: "匯入設定…",
         restorePrevious: "還原先前的設定…",
@@ -288,7 +288,7 @@ extension BackupFeatureStrings {
 
     static let zhHK = BackupFeatureStrings(
         title: "備份",
-        description: "將你嘅設定帶到另一部 Mac：將所有偏好設定匯出成檔案，再喺嗰度匯入。系統權限、「登入時啟動」同埋 Hexa 接管嘅 macOS 快速鍵會留喺各自嘅 Mac 上。",
+        description: "將你嘅設定帶到另一部 Mac：將所有設定匯出成檔案，再喺嗰度匯入。系統權限、「登入時啟動」同埋 Hexa 接管嘅 macOS 快速鍵會留喺各自嘅 Mac 上。",
         exportButton: "匯出設定…",
         importButton: "匯入設定…",
         restorePrevious: "還原之前嘅設定…",

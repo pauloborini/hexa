@@ -97,7 +97,7 @@ extension Strings {
 
         notifySessionEndedTitle: "Sitzung beendet",
         notifySessionEndedBody: "Die Zeit ist abgelaufen. Der Mac wechselt wieder normal in den Ruhezustand.",
-        notifyBatteryTitle: "Hexa deaktiviert",
+        notifyBatteryTitle: "„Wachhalten“ ausgeschaltet",
         notifyBatteryBody: "Niedriger Batteriestand. Der normale Ruhezustand wurde wiederhergestellt, um die Ladung zu schonen.",
         adminPromptClamshellOn: "Hexa benötigt dein Passwort, um bei zugeklapptem Mac weiterzulaufen.",
         adminPromptClamshellOff: "Hexa benötigt dein Passwort, um den normalen Ruhezustand des Mac wiederherzustellen.",
@@ -118,7 +118,7 @@ extension Strings {
         releaseNotesOnUpdateToggle: "Neuigkeiten nach Update anzeigen",
         minimalWindowPreviews: "Schlichte Vorschauen",
         minimalWindowPreviewsCaption: "Blendet Titel, Tasten und Verzierungen in den Vorschauen von Dock und Umschalter aus. Die Auswahl bleibt sichtbar.",
-        settingsGroupFeatures: "Ressourcen",
+        settingsGroupFeatures: "Funktionen",
         advancedResetSection: "Berechtigungen",
         advancedResetDescription: "Entfernt alle Berechtigungen, die du Hexa erteilt hast (Bedienungshilfen, Bildschirmaufnahme, Festplattenvollzugriff und weitere), das Anmeldeobjekt und die Regel für das geschlossene Display. Praktisch für einen Neustart oder vor dem Deinstallieren. Die App bleibt installiert.",
         advancedClearButton: "Alle Berechtigungen zurücksetzen",

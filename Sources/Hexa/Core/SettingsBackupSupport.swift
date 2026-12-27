@@ -125,6 +125,8 @@ enum SettingsBackupSupport {
         DefaultsKey.fanControlResumeConfiguration,
         DefaultsKey.switcherNativeHotkeysSuppressed,
         DefaultsKey.systemShortcutsSuppressed,
+        // Profiles name the physical displays of one desk.
+        DefaultsKey.displayProfiles,
         // DDC capability belongs to one physical monitor on one Mac port.
         DefaultsKey.brightnessDDCWriteOnlyPaths,
         DefaultsKey.brightnessDDCWriteOnlyVerdicts,
@@ -134,7 +136,7 @@ enum SettingsBackupSupport {
         DefaultsKey.brightnessDDCReadChecksumRechecked,
         DefaultsKey.brightnessDDCHDMIConverterRechecked,
         DefaultsKey.brightnessForcedSoftwarePaths,
-        DefaultsKey.brightnessExtendedDimmingPaths,
+        DefaultsKey.brightnessDisplayLevels,
         // A fit measured against one Mac's camera housing would misfit another's.
         DefaultsKey.notchCameraFitWidth,
         DefaultsKey.notchCameraFitHeight,

@@ -234,21 +234,6 @@ final class BrightnessSupportTests: XCTestCase {
         XCTAssertEqual(resumed.divergences, 2)
     }
 
-    // MARK: Extended dimming readback
-
-    func testExtendedDimmingReadbackComparesAgainstTheHardwareValue() {
-        // A slider level inside the extended range parks the monitor at its
-        // hardware minimum, so the confirming read expects that device
-        // value, not the slider level the write came from.
-        XCTAssertEqual(BrightnessSupport.readbackDeviceValue(
-            sliderValue: 0.1, extendedDimming: true, maximum: 100), 0)
-        // Mid slider, the hardware component differs from the level itself.
-        XCTAssertEqual(BrightnessSupport.readbackDeviceValue(
-            sliderValue: 0.5, extendedDimming: true, maximum: 100), 33)
-        XCTAssertEqual(BrightnessSupport.readbackDeviceValue(
-            sliderValue: 0.5, extendedDimming: false, maximum: 100), 50)
-    }
-
     // MARK: Non-applying verdict
 
     func testNonApplyingVerdictSharesTheDatedFormatAndTTL() {

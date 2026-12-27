@@ -97,7 +97,7 @@ extension Strings {
 
         notifySessionEndedTitle: "Sessione terminata",
         notifySessionEndedBody: "Il tempo è scaduto. Il Mac tornerà allo stop normale.",
-        notifyBatteryTitle: "Hexa disattivato",
+        notifyBatteryTitle: "“Mantieni attivo” disattivato",
         notifyBatteryBody: "Batteria scarica. Lo stop normale è stato ripristinato per preservare la carica.",
         adminPromptClamshellOn: "Hexa ha bisogno della password per continuare con il coperchio chiuso.",
         adminPromptClamshellOff: "Hexa ha bisogno della password per ripristinare lo stop normale del Mac.",
@@ -118,7 +118,7 @@ extension Strings {
         releaseNotesOnUpdateToggle: "Mostra le novità dopo l’aggiornamento",
         minimalWindowPreviews: "Anteprime minimaliste",
         minimalWindowPreviewsCaption: "Nasconde titoli, pulsanti e decorazioni nelle anteprime del Dock e del selettore. La selezione resta visibile.",
-        settingsGroupFeatures: "Risorse",
+        settingsGroupFeatures: "Funzioni",
         advancedResetSection: "Autorizzazioni",
         advancedResetDescription: "Rimuove tutte le autorizzazioni concesse a Hexa (Accessibilità, Registrazione schermo, Accesso completo al disco e altre), l’elemento di login e la regola del coperchio chiuso. Utile per ripartire da zero o prima di disinstallare. L’app resta installata.",
         advancedClearButton: "Cancella tutte le autorizzazioni",

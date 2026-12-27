@@ -97,7 +97,7 @@ extension Strings {
 
         notifySessionEndedTitle: "Relácia skončila",
         notifySessionEndedBody: "Čas vypršal. Mac bude opäť normálne zaspávať.",
-        notifyBatteryTitle: "Hexa je vypnutý",
+        notifyBatteryTitle: "Bdelý režim je vypnutý",
         notifyBatteryBody: "Slabá batéria. Kvôli úspore sa obnovil normálny spánok.",
         adminPromptClamshellOn: "Hexa potrebuje vaše heslo, aby Mac fungoval so zatvoreným vekom.",
         adminPromptClamshellOff: "Hexa potrebuje vaše heslo, aby obnovil normálny spánok Macu.",
@@ -118,7 +118,7 @@ extension Strings {
         releaseNotesOnUpdateToggle: "Po aktualizácii zobraziť novinky",
         minimalWindowPreviews: "Minimalistické náhľady",
         minimalWindowPreviewsCaption: "Skryje názvy, tlačidlá a dekoratívne detaily v náhľadoch v Docku a v prepínači. Výber ostáva viditeľný.",
-        settingsGroupFeatures: "Zdroje",
+        settingsGroupFeatures: "Funkcie",
         advancedResetSection: "Povolenia",
         advancedResetDescription: "Odstráni všetky povolenia, ktoré ste Hexau udelili (Prístupnosť, Nahrávanie obrazovky, Plný prístup k disku a ďalšie), položku po prihlásení aj pravidlo pre zatvorené veko. Hodí sa na čistý začiatok alebo pred odinštalovaním. Aplikácia ostane nainštalovaná.",
         advancedClearButton: "Vymazať všetky povolenia",

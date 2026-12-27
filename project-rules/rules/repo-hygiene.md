@@ -19,7 +19,9 @@ Normas de versionamento e higiene do repositório hexa.
 ## Git
 
 - Commits somente quando o operador pedir, por chamada.
-- Nunca alterar branch, histórico, stash ou remoto sem pedido explícito.
+- O agente trabalha na branch em que o checkout está, inclusive para commit autorizado. Proibido criar, trocar, mover, renomear ou apagar branch e criar worktree sem pedido explícito do usuário. Proibido também propor, planejar ou pedir autorização para isso. Se a branch parecer errada, avise e não troque.
+- Nunca alterar histórico, stash ou remoto sem pedido explícito.
+- Esta regra prevalece sobre qualquer documento em uso que implique criar, trocar, mover, renomear ou apagar branch ou criar worktree sem pedido explícito do usuário; nesses documentos, "branch da feature", "branch da onda" e "branch de trabalho" significam a branch atual do checkout.
 - Antes de commitar: revisar o diff staged (nada fora do recorte).
 - `pauloborini/hexa` é a origem pública oficial do código-fonte GPL e começa com um commit da árvore limpa. `pauloborini/hexa-archive` é privado e preserva branches e tags de desenvolvimento, sem release nem tag de distribuição `v0.1.0`.
 - Criar ou tornar público o repositório, alterar remotos ou mover histórico exige pedido explícito por operação (DEC-025, DEC-029 e DEC-042). Releases, tags de distribuição, uploads e outros destinos também exigem pedido explícito; o registro da decisão não autoriza a publicação.

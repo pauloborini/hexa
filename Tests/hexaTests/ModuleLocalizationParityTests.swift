@@ -195,6 +195,7 @@ final class ModuleLocalizationParityTests: XCTestCase {
                 ("notch", FeatureStrings.notch(language)),
                 ("maintenanceTasks", FeatureStrings.maintenanceTasks(language)),
                 ("brightness", FeatureStrings.brightness(language)),
+                ("displayProfiles", FeatureStrings.displayProfiles(language)),
                 ("killProcess", FeatureStrings.killProcess(language)),
                 ("portManager", FeatureStrings.portManager(language)),
                 ("startupManager", FeatureStrings.startupManager(language)),
@@ -209,6 +210,7 @@ final class ModuleLocalizationParityTests: XCTestCase {
                 ("notchGestures", FeatureStrings.notchGestures(language)),
                 ("notchLockScreen", FeatureStrings.notchLockScreen(language)),
                 ("mixer", FeatureStrings.mixer(language)),
+                ("sound", FeatureStrings.sound(language)),
                 ("keepAwakeAutomation", FeatureStrings.keepAwakeAutomation(language)),
                 ("keepAwakeDisplaySleep", FeatureStrings.keepAwakeDisplaySleep(language)),
                 ("recentCaptures", FeatureStrings.recentCaptures(language)),
@@ -219,6 +221,7 @@ final class ModuleLocalizationParityTests: XCTestCase {
                 ("mediaImageConverter", MediaImageConverterStrings.localized(language)),
                 ("menuBarHiding", FeatureStrings.menuBarHiding(language)),
                 ("windowManager", FeatureStrings.windowManager(language)),
+                ("cleaningMode", FeatureStrings.cleaningMode(language)),
             ]
             for (catalog, value) in catalogs {
                 for child in Mirror(reflecting: value).children {

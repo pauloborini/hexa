@@ -52,14 +52,15 @@ _Alterado 2026-10-07 — era: o ícone seguia a DEC-011 até o asset do redesenh
 
 _Alterado 2026-10-07 — era: accent de UI em latão. Motivo: operador pediu accent neutro e minimalista._
 
-### DEC-018 — Painel rápido e janela de funcionalidades
+### DEC-018 — Central de comando e janela de funcionalidades
 
-O painel da menu bar apresenta consultas e atalhos rápidos, com acionamento imediato de Manter acordado. As operações completas e configurações vivem em janela única com sidebar unificada e conteúdo à direita. Dentro de cada tela de módulo, a alternância Operação/Ajustes no cabeçalho separa a visão de uso da visão de configuração, sem janela própria. Cada tela de módulo integra a utilização da ferramenta e suas preferências de configuração. A linguagem visual segue DEC-017, com superfícies recessadas suavizadas e compartilhadas por token.
+A central de comando, que abre no ícone da barra de menus, apresenta consultas e atalhos rápidos, com acionamento imediato de Manter acordado. As operações completas e configurações vivem em janela única com sidebar unificada e conteúdo à direita. Dentro de cada tela de módulo, a alternância Operação/Ajustes no cabeçalho separa a visão de uso da visão de configuração, sem janela própria. Cada tela de módulo integra a utilização da ferramenta e suas preferências de configuração. A linguagem visual segue DEC-017, com superfícies recessadas suavizadas e compartilhadas por token.
 
-O ícone da menu bar é fixo: glifo do hexa no tema padrão; Manter acordado ativo usa laranja fixo, sem personalização de símbolo ou cor pelo usuário. Leituras opt-in continuam conforme DEC-003.
+O ícone da barra de menus é fixo: glifo do hexa no tema padrão; Manter acordado ativo usa laranja fixo, sem personalização de símbolo ou cor pelo usuário. Leituras opt-in continuam conforme DEC-003.
 
 Na UI, estados e dados usam canais neutros, texto e forma; laranja é reservado ao indicador de sessão Manter acordado ativa. A paleta da marca e as cores do conteúdo editado/exibido permanecem conforme DEC-017.
 
+_Alterado 2026-12-23 — era: "Painel rápido e janela de funcionalidades", com o painel da menu bar. Motivo: operador pediu um nome só para cada coisa (DEC-059)._
 _Alterado 2026-10-14 — era: sem separação entre funcionalidades e ajustes na janela única. Motivo: operador confirmou manter a alternância Operação/Ajustes no cabeçalho do módulo (ARCH-02)._
 _Alterado 2026-10-10 — era: ajustes ocupavam seção separada da janela de operações. Motivo: unificação da experiência em janela única e sidebar única com operação e configuração na mesma tela._
 _Alterado 2026-10-07 — era: operações completas em janela independente de Ajustes. Motivo: operador solicitou unificar ambas na mesma janela e identidade visual._
