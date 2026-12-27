@@ -97,7 +97,7 @@ extension Strings {
 
         notifySessionEndedTitle: "Session terminée",
         notifySessionEndedBody: "Le temps est écoulé. Le Mac se remettra en veille normalement.",
-        notifyBatteryTitle: "Hexa désactivé",
+        notifyBatteryTitle: "«\u{00A0}Garder éveillé\u{00A0}» désactivé",
         notifyBatteryBody: "Batterie faible. La veille normale a été rétablie pour préserver la charge.",
         adminPromptClamshellOn: "Hexa a besoin de votre mot de passe pour continuer écran rabattu.",
         adminPromptClamshellOff: "Hexa a besoin de votre mot de passe pour rétablir la veille normale du Mac.",
@@ -118,7 +118,7 @@ extension Strings {
         releaseNotesOnUpdateToggle: "Afficher les nouveautés après mise à jour",
         minimalWindowPreviews: "Aperçus minimalistes",
         minimalWindowPreviewsCaption: "Masque les titres, les boutons et les ornements des aperçus du Dock et du sélecteur. La sélection reste visible.",
-        settingsGroupFeatures: "Ressources",
+        settingsGroupFeatures: "Fonctions",
         advancedResetSection: "Autorisations",
         advancedResetDescription: "Retire toutes les autorisations que vous avez accordées à Hexa (Accessibilité, Enregistrement de l’écran, Accès complet au disque et autres), l’élément d’ouverture et la règle d’écran rabattu. Utile pour repartir de zéro ou avant de désinstaller. L’app reste installée.",
         advancedClearButton: "Effacer toutes les autorisations",

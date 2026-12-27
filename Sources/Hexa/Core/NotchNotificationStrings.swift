@@ -35,7 +35,7 @@ extension FeatureStrings {
             hideSystemBannerHint: "Hide the original while the Dynamic Island shows it.")
         case .ptBR: return NotchNotificationStrings(
             title: "Notificações",
-            description: "Novas notificações do sistema no Dynamic Island.",
+            description: "Novas notificações do sistema na Dynamic Island.",
             privacy: "Mostre apenas os novos avisos visíveis. As mensagens ficam na memória e somem ao bloquear este Mac ou desligar o recurso.",
             empty: "As novas notificações vão aparecer aqui",
             waiting: "Aguardando as notificações do sistema",
@@ -44,7 +44,7 @@ extension FeatureStrings {
             clearAll: "Limpar tudo",
             unavailable: "Esta notificação não aceita mais esta ação.",
             hideSystemBanner: "Esconder aviso do sistema",
-            hideSystemBannerHint: "Esconde o aviso original enquanto o Dynamic Island o mostra.")
+            hideSystemBannerHint: "Esconde o aviso original enquanto a Dynamic Island o mostra.")
         case .es: return NotchNotificationStrings(
             title: "Notificaciones",
             description: "Nuevas notificaciones del sistema en el Dynamic Island.",

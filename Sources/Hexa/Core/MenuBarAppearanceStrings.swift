@@ -51,7 +51,7 @@ extension MenuBarAppearanceStrings {
     static let enUS = MenuBarAppearanceStrings(
         tabMenuBar: "Menu Bar",
         tabCommandCenter: "Command Center",
-        commandCenterCaption: "These switches hide cards and quick actions in the command center and sections in the Dynamic Island panel. The module stays in the app until you turn it off in Features.",
+        commandCenterCaption: "These switches hide cards and quick actions in the Command Center and sections in the Dynamic Island panel. The module stays in the app until you turn it off in Features.",
         barReadingsSection: "Bar readings",
         monitoringCardsSection: "Monitoring cards",
         quickActionsSection: "Quick actions",

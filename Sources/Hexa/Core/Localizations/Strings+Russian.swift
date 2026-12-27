@@ -97,7 +97,7 @@ extension Strings {
 
         notifySessionEndedTitle: "Сеанс завершён",
         notifySessionEndedBody: "Время вышло. Mac снова будет засыпать как обычно.",
-        notifyBatteryTitle: "Hexa отключён",
+        notifyBatteryTitle: "Режим «Не давать Mac уснуть» отключён",
         notifyBatteryBody: "Низкий заряд. Обычный сон восстановлен, чтобы сохранить батарею.",
         adminPromptClamshellOn: "Hexa нужен ваш пароль, чтобы Mac продолжал работать с закрытой крышкой.",
         adminPromptClamshellOff: "Hexa нужен ваш пароль, чтобы вернуть обычный режим сна Mac.",
@@ -118,7 +118,7 @@ extension Strings {
         releaseNotesOnUpdateToggle: "Показывать изменения после обновления",
         minimalWindowPreviews: "Минималистичные миниатюры",
         minimalWindowPreviewsCaption: "Скрывает заголовки, кнопки и оформление миниатюр в Dock и переключателе. Выделение остаётся видимым.",
-        settingsGroupFeatures: "Ресурсы",
+        settingsGroupFeatures: "Функции",
         advancedResetSection: "Разрешения",
         advancedResetDescription: "Удаляет все разрешения, которые вы дали Hexa (Универсальный доступ, Запись экрана, Полный доступ к диску и другие), элемент входа и правило закрытой крышки. Полезно, если хотите начать с чистого листа или перед удалением. Приложение останется установленным.",
         advancedClearButton: "Сбросить все разрешения",

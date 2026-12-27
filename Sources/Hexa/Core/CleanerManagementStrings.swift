@@ -173,13 +173,13 @@ extension CleanerManagementFeatureStrings {
         historyFailedCountFormat: "Falhas: %d",
         historyNoBytesLabel: "Nenhum byte movido",
         ignoreListSectionTitle: "Lista de ignorados",
-        ignoreListCaption: "Itens ignorados no Limpador ou em Arquivos Grandes são pulados nas próximas varreduras até serem restaurados aqui.",
+        ignoreListCaption: "Itens ignorados na Limpeza ou em Arquivos Grandes são pulados nas próximas varreduras até serem restaurados aqui.",
         ignoreListEmpty: "Nenhum item ignorado",
         addItemsToIgnoreListButton: "Adicionar itens",
         restoreItemButton: "Restaurar",
         clearIgnoreListButton: "Limpar lista",
         confirmClearIgnoreTitle: "Limpar lista de ignorados?",
-        confirmClearIgnoreMessage: "Todos os caminhos ignorados voltarão a aparecer nas próximas varreduras do Limpador."
+        confirmClearIgnoreMessage: "Todos os caminhos ignorados voltarão a aparecer nas próximas varreduras da Limpeza."
     )
 
     static let es = CleanerManagementFeatureStrings(
@@ -207,13 +207,13 @@ extension CleanerManagementFeatureStrings {
         historyFailedCountFormat: "Errores: %d",
         historyNoBytesLabel: "Sin bytes movidos",
         ignoreListSectionTitle: "Lista de ignorados",
-        ignoreListCaption: "Los ítems ignorados desde el Limpiador o Archivos Grandes se omiten en futuros análisis hasta que los restaures aquí.",
+        ignoreListCaption: "Los ítems ignorados desde Limpieza o Archivos Grandes se omiten en futuros análisis hasta que los restaures aquí.",
         ignoreListEmpty: "No hay ítems ignorados",
         addItemsToIgnoreListButton: "Agregar elementos",
         restoreItemButton: "Restaurar",
         clearIgnoreListButton: "Vaciar lista",
         confirmClearIgnoreTitle: "¿Vaciar la lista de ignorados?",
-        confirmClearIgnoreMessage: "Todas las rutas ignoradas volverán a incluirse en los próximos análisis del Limpiador."
+        confirmClearIgnoreMessage: "Todas las rutas ignoradas volverán a incluirse en los próximos análisis de Limpieza."
     )
 
     static let fr = CleanerManagementFeatureStrings(
@@ -241,13 +241,13 @@ extension CleanerManagementFeatureStrings {
         historyFailedCountFormat: "Échecs : %d",
         historyNoBytesLabel: "Aucun octet déplacé",
         ignoreListSectionTitle: "Liste d’exclusions",
-        ignoreListCaption: "Les éléments ignorés depuis le Nettoyeur ou Fichiers volumineux sont exclus des prochaines analyses jusqu’à leur restauration ici.",
+        ignoreListCaption: "Les éléments ignorés depuis Nettoyage ou Fichiers volumineux sont exclus des prochaines analyses jusqu’à leur restauration ici.",
         ignoreListEmpty: "Aucun élément ignoré",
         addItemsToIgnoreListButton: "Ajouter des éléments",
         restoreItemButton: "Restaurer",
         clearIgnoreListButton: "Vider la liste",
         confirmClearIgnoreTitle: "Vider la liste d’exclusions ?",
-        confirmClearIgnoreMessage: "Tous les chemins ignorés seront de nouveau inclus dans les prochaines analyses du Nettoyeur."
+        confirmClearIgnoreMessage: "Tous les chemins ignorés seront de nouveau inclus dans les prochaines analyses de Nettoyage."
     )
 
     static let de = CleanerManagementFeatureStrings(
@@ -275,13 +275,13 @@ extension CleanerManagementFeatureStrings {
         historyFailedCountFormat: "Fehlgeschlagen: %d",
         historyNoBytesLabel: "Keine Bytes bewegt",
         ignoreListSectionTitle: "Ignorierliste",
-        ignoreListCaption: "Objekte, die im Cleaner oder bei Großen Dateien ignoriert wurden, werden bei künftigen Scans übersprungen, bis du sie hier wiederherstellst.",
+        ignoreListCaption: "Objekte, die unter „Aufräumen“ oder bei Großen Dateien ignoriert wurden, werden bei künftigen Scans übersprungen, bis du sie hier wiederherstellst.",
         ignoreListEmpty: "Keine ignorierten Objekte",
         addItemsToIgnoreListButton: "Elemente hinzufügen",
         restoreItemButton: "Wiederherstellen",
         clearIgnoreListButton: "Liste leeren",
         confirmClearIgnoreTitle: "Ignorierliste leeren?",
-        confirmClearIgnoreMessage: "Alle ignorierten Pfade werden bei künftigen Cleaner-Scans wieder berücksichtigt."
+        confirmClearIgnoreMessage: "Alle ignorierten Pfade werden bei künftigen Scans unter „Aufräumen“ wieder berücksichtigt."
     )
 
     static let it = CleanerManagementFeatureStrings(
@@ -309,13 +309,13 @@ extension CleanerManagementFeatureStrings {
         historyFailedCountFormat: "Non riusciti: %d",
         historyNoBytesLabel: "Nessun byte spostato",
         ignoreListSectionTitle: "Lista ignorati",
-        ignoreListCaption: "Gli elementi ignorati dal Pulitore o da File di grandi dimensioni vengono saltati nelle scansioni future finché non li ripristini qui.",
+        ignoreListCaption: "Gli elementi ignorati da Pulizia o da File di grandi dimensioni vengono saltati nelle scansioni future finché non li ripristini qui.",
         ignoreListEmpty: "Nessun elemento ignorato",
         addItemsToIgnoreListButton: "Aggiungi elementi",
         restoreItemButton: "Ripristina",
         clearIgnoreListButton: "Svuota lista",
         confirmClearIgnoreTitle: "Svuotare la lista ignorati?",
-        confirmClearIgnoreMessage: "Tutti i percorsi ignorati verranno inclusi di nuovo nelle prossime scansioni del Pulitore."
+        confirmClearIgnoreMessage: "Tutti i percorsi ignorati verranno inclusi di nuovo nelle prossime scansioni di Pulizia."
     )
 
     static let tr = CleanerManagementFeatureStrings(
@@ -343,13 +343,13 @@ extension CleanerManagementFeatureStrings {
         historyFailedCountFormat: "Başarısız: %d",
         historyNoBytesLabel: "Taşınan bayt yok",
         ignoreListSectionTitle: "Yoksayılanlar listesi",
-        ignoreListCaption: "Temizleyici veya Büyük Dosyalar’dan yoksayılan öğeler, buradan geri yüklenene kadar gelecek taramalarda atlanır.",
+        ignoreListCaption: "Temizlik veya Büyük Dosyalar’dan yoksayılan öğeler, buradan geri yüklenene kadar gelecek taramalarda atlanır.",
         ignoreListEmpty: "Yoksayılan öğe yok",
         addItemsToIgnoreListButton: "Öğe ekle",
         restoreItemButton: "Geri yükle",
         clearIgnoreListButton: "Listeyi temizle",
         confirmClearIgnoreTitle: "Yoksayılanlar listesi temizlensin mi?",
-        confirmClearIgnoreMessage: "Yoksayılan tüm yollar gelecek Temizleyici taramalarına yeniden dahil edilecek."
+        confirmClearIgnoreMessage: "Yoksayılan tüm yollar gelecek Temizlik taramalarına yeniden dahil edilecek."
     )
 
     static let ru = CleanerManagementFeatureStrings(
@@ -411,13 +411,13 @@ extension CleanerManagementFeatureStrings {
         historyFailedCountFormat: "Zlyhané: %d",
         historyNoBytesLabel: "Žiadne presunuté bajty",
         ignoreListSectionTitle: "Zoznam ignorovaných",
-        ignoreListCaption: "Položky ignorované z Čističa alebo Veľkých súborov sa pri ďalších kontrolách preskočia, kým ich tu neobnovíte.",
+        ignoreListCaption: "Položky ignorované z Čistenia alebo Veľkých súborov sa pri ďalších kontrolách preskočia, kým ich tu neobnovíte.",
         ignoreListEmpty: "Žiadne ignorované položky",
         addItemsToIgnoreListButton: "Pridať položky",
         restoreItemButton: "Obnoviť",
         clearIgnoreListButton: "Vyprázdniť zoznam",
         confirmClearIgnoreTitle: "Vyprázdniť zoznam ignorovaných?",
-        confirmClearIgnoreMessage: "Všetky ignorované cesty sa budú pri ďalších kontrolách Čističa znova zahŕňať."
+        confirmClearIgnoreMessage: "Všetky ignorované cesty sa budú pri ďalších kontrolách Čistenia znova zahŕňať."
     )
 
     static let ja = CleanerManagementFeatureStrings(
@@ -445,13 +445,13 @@ extension CleanerManagementFeatureStrings {
         historyFailedCountFormat: "失敗: %d",
         historyNoBytesLabel: "移動サイズなし",
         ignoreListSectionTitle: "除外リスト",
-        ignoreListCaption: "クリーナーまたは大容量ファイルで除外した項目は、ここで復元するまで今後のスキャンでスキップされます。",
+        ignoreListCaption: "クリーンアップまたは大容量ファイルで除外した項目は、ここで復元するまで今後のスキャンでスキップされます。",
         ignoreListEmpty: "除外中の項目はありません",
         addItemsToIgnoreListButton: "項目を追加",
         restoreItemButton: "復元",
         clearIgnoreListButton: "リストを消去",
         confirmClearIgnoreTitle: "除外リストを消去しますか？",
-        confirmClearIgnoreMessage: "除外されていたすべてのパスが、今後のクリーナーのスキャンに再び含まれます。"
+        confirmClearIgnoreMessage: "除外されていたすべてのパスが、今後のクリーンアップのスキャンに再び含まれます。"
     )
 
     static let ko = CleanerManagementFeatureStrings(
@@ -479,13 +479,13 @@ extension CleanerManagementFeatureStrings {
         historyFailedCountFormat: "실패: %d",
         historyNoBytesLabel: "이동된 바이트 없음",
         ignoreListSectionTitle: "제외 목록",
-        ignoreListCaption: "클리너나 대용량 파일에서 제외한 항목은 여기에서 복원할 때까지 다음 스캔에서 건너뜁니다.",
+        ignoreListCaption: "정리나 대용량 파일에서 제외한 항목은 여기에서 복원할 때까지 다음 스캔에서 건너뜁니다.",
         ignoreListEmpty: "제외된 항목이 없습니다",
         addItemsToIgnoreListButton: "항목 추가",
         restoreItemButton: "복원",
         clearIgnoreListButton: "목록 비우기",
         confirmClearIgnoreTitle: "제외 목록을 비울까요?",
-        confirmClearIgnoreMessage: "제외된 모든 경로가 다음 클리너 스캔에 다시 포함됩니다."
+        confirmClearIgnoreMessage: "제외된 모든 경로가 다음 정리 스캔에 다시 포함됩니다."
     )
 
     static let uk = CleanerManagementFeatureStrings(
@@ -547,13 +547,13 @@ extension CleanerManagementFeatureStrings {
         historyFailedCountFormat: "失败：%d",
         historyNoBytesLabel: "未移动字节",
         ignoreListSectionTitle: "忽略列表",
-        ignoreListCaption: "从清理器或大文件中忽略的项目会在后续扫描中跳过，直到你在此恢复它们。",
+        ignoreListCaption: "从“清理”或大文件中忽略的项目会在后续扫描中跳过，直到你在此恢复它们。",
         ignoreListEmpty: "没有已忽略的项目",
         addItemsToIgnoreListButton: "添加项目",
         restoreItemButton: "恢复",
         clearIgnoreListButton: "清空列表",
         confirmClearIgnoreTitle: "要清空忽略列表吗？",
-        confirmClearIgnoreMessage: "所有已忽略的路径将在后续清理器扫描中重新纳入。"
+        confirmClearIgnoreMessage: "所有已忽略的路径将在后续“清理”扫描中重新纳入。"
     )
 
     static let zhTW = CleanerManagementFeatureStrings(
@@ -581,13 +581,13 @@ extension CleanerManagementFeatureStrings {
         historyFailedCountFormat: "失敗：%d",
         historyNoBytesLabel: "未移動位元組",
         ignoreListSectionTitle: "忽略清單",
-        ignoreListCaption: "從清理器或大型檔案中忽略的項目會在後續掃描中略過，直到你在這裡還原它們。",
+        ignoreListCaption: "從「清理」或大型檔案中忽略的項目會在後續掃描中略過，直到你在這裡還原它們。",
         ignoreListEmpty: "沒有已忽略的項目",
         addItemsToIgnoreListButton: "添加項目",
         restoreItemButton: "還原",
         clearIgnoreListButton: "清空清單",
         confirmClearIgnoreTitle: "要清空忽略清單嗎？",
-        confirmClearIgnoreMessage: "所有已忽略的路徑將在後續清理器掃描中重新納入。"
+        confirmClearIgnoreMessage: "所有已忽略的路徑將在後續「清理」掃描中重新納入。"
     )
 
     static let zhHK = CleanerManagementFeatureStrings(
@@ -615,12 +615,12 @@ extension CleanerManagementFeatureStrings {
         historyFailedCountFormat: "失敗：%d",
         historyNoBytesLabel: "未移動位元組",
         ignoreListSectionTitle: "忽略清單",
-        ignoreListCaption: "從清理器或大型檔案忽略嘅項目會喺之後掃描中略過，直至你喺呢度還原佢哋。",
+        ignoreListCaption: "從「清理」或大型檔案忽略嘅項目會喺之後掃描中略過，直至你喺呢度還原佢哋。",
         ignoreListEmpty: "沒有已忽略嘅項目",
         addItemsToIgnoreListButton: "添加項目",
         restoreItemButton: "還原",
         clearIgnoreListButton: "清空清單",
         confirmClearIgnoreTitle: "要清空忽略清單嗎？",
-        confirmClearIgnoreMessage: "所有已忽略嘅路徑會喺之後清理器掃描中重新納入。"
+        confirmClearIgnoreMessage: "所有已忽略嘅路徑會喺之後「清理」掃描中重新納入。"
     )
 }

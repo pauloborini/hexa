@@ -106,7 +106,7 @@ extension FeatureStrings {
             mediaConnectionHint: "Reopen this page to restore the player.")
         case .ptBR: return NotchMusicExtrasStrings(
             lyrics: "Letra",
-            lyricsDescription: "Acompanhe a letra da música atual no Dynamic Island.",
+            lyricsDescription: "Acompanhe a letra da música atual na Dynamic Island.",
             enableLyrics: "Mostrar letra",
             online: "Buscar letras on-line",
             onlineHint: "Enquanto a letra estiver aberta, envie título, artista, álbum e duração da música para lrclib.net. Letras importadas ficam neste Mac.",
@@ -140,7 +140,7 @@ extension FeatureStrings {
             automaticSource: "Automática",
             includeOtherPlayers: "Incluir vídeos e outros apps automaticamente",
             liveEqualizer: "Barras seguem a música",
-            liveEqualizerDescription: "Mova as barras do Dynamic Island com o som do seu reprodutor.",
+            liveEqualizerDescription: "Mova as barras da Dynamic Island com o som do seu reprodutor.",
             liveEqualizerHint: "Ouve a saída de áudio do próprio reprodutor para mover as barras. O macOS pede uma vez permissão para gravar o áudio do sistema. Nada é guardado nem enviado. Sem ela, as barras mantêm o movimento habitual.",
             liveEqualizerUnavailable: "Requer macOS 14.4 ou posterior.",
             mediaPlayPause: "Tocar ou pausar",

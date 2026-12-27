@@ -97,7 +97,7 @@ extension Strings {
 
         notifySessionEndedTitle: "時段已結束",
         notifySessionEndedBody: "時間到。Mac 會恢復正常睡眠。",
-        notifyBatteryTitle: "Hexa 已關閉",
+        notifyBatteryTitle: "「保持喚醒」已關閉",
         notifyBatteryBody: "電量過低。已恢復正常睡眠以保護電池。",
         adminPromptClamshellOn: "Hexa 需要你輸入密碼，才能在合上機蓋後繼續運作。",
         adminPromptClamshellOff: "Hexa 需要你輸入密碼，才能恢復 Mac 的正常睡眠。",
@@ -118,7 +118,7 @@ extension Strings {
         releaseNotesOnUpdateToggle: "更新後顯示新功能",
         minimalWindowPreviews: "簡潔預覽",
         minimalWindowPreviewsCaption: "隱藏 Dock 和切換器預覽中的標題、按鈕及裝飾，保留選取標記。",
-        settingsGroupFeatures: "資源",
+        settingsGroupFeatures: "功能",
         advancedResetSection: "權限",
         advancedResetDescription: "移除你允許 Hexa 使用的所有權限（輔助使用、螢幕錄製、完整磁碟存取權限等）、登入項目以及合上機蓋規則。適合重新開始或解除安裝前使用。App 仍會保留安裝狀態。",
         advancedClearButton: "清除所有權限",
