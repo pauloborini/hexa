@@ -34,6 +34,7 @@ struct BrightnessSection: View {
                         cardContent
                     }
                     if screenControlEnabled {
+                        DisplayProfilesSection()
                         HexaSection(strings.optionsTitle) {
                             optionsContent
                         }
@@ -238,9 +239,7 @@ struct BrightnessSection: View {
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
                 if display.isActive, display.method != nil {
-                    Text("\(Int((display.brightness * 100).rounded()))%")
-                        .font(.hexa(.data))
-                        .foregroundStyle(HexaTheme.fgSecondary)
+                    BrightnessReadout(display: display)
                 } else if !display.isActive {
                     Text(strings.displayOff)
                         .font(.hexa(.body))
@@ -361,6 +360,26 @@ struct BrightnessSection: View {
     }
 }
 
+/// The slider's percentage, or a spinner while the display is on its way to
+/// another level: the values in between are not where it will stop.
+struct BrightnessReadout: View {
+    @ObservedObject private var service = BrightnessService.shared
+    let display: BrightnessDisplay
+
+    var body: some View {
+        let isSettling = service.isLevelSettling(display.id)
+        Text("\(BrightnessSupport.wholePercent(display.brightness))%")
+            .font(.hexa(.data))
+            .monospacedDigit()
+            .foregroundStyle(HexaTheme.fgSecondary)
+            .opacity(isSettling ? 0 : 1)
+            .frame(minWidth: 38, alignment: .trailing)
+            .overlay(alignment: .trailing) {
+                if isSettling { ProgressView().controlSize(.mini) }
+            }
+    }
+}
+
 /// Extra dimming for one external display, on every surface that shows its
 /// slider. While it is on the slider scales the picture, so the level the
 /// monitor was left at is written beside the button: a full slider would
@@ -466,7 +485,7 @@ struct DisplayPowerButton: View {
                                iconTint: display.isActive ? HexaTheme.fgSecondary : HexaTheme.statusOk) {
                     service.toggleDisplay(display)
                 }
-                .disabled(!enabled)
+                .disabled(!enabled || service.applyingProfileSlot != nil)
                 .help(label)
             }
         }

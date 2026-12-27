@@ -590,6 +590,7 @@ enum BrightnessSupport {
     /// Extra dimming comes back at its last level, whether it is turned on
     /// again or its display returns, but never as a black picture.
     static let restoredPictureFloor = 0.1
+    static let reconnectedPictureFloor = 0.2
 
     static func restoredPictureLevel(_ saved: Double) -> Double {
         max(min(saved, 1), restoredPictureFloor)

@@ -128,6 +128,10 @@ final class BrightnessService: ObservableObject {
     /// Displays moving between their own level and extra dimming, with the
     /// rebuild that settles each one. Their sliders wait for it.
     @Published private var dimmingSwitches: [CGDirectDisplayID: Int] = [:]
+    /// The profile on its way to the displays. Every level control waits for
+    /// it, so a drag cannot land in the middle of the change.
+    @Published private(set) var applyingProfileSlot: Int?
+    private var profileRun = 0
     @Published private(set) var displayControlFailure: DisplayControlFailure?
     /// The display the last failure belongs to, so the page can show the
     /// message on that row instead of under every display. Nil keeps a
@@ -219,6 +223,7 @@ final class BrightnessService: ObservableObject {
         let value: Double
         let showOSD: Bool
         let sequence: UInt64
+        let fromProfile: Bool
         /// A key step, which a system display eases into like the system's
         /// own keys. Slider drags land at once.
         let smooth: Bool
@@ -250,6 +255,13 @@ final class BrightnessService: ObservableObject {
     private var savedLevels = BrightnessSupport.displayLevels(
         from: UserDefaults.standard.dictionary(forKey: DefaultsKey.brightnessDisplayLevels))
     private var levelSaveWork: DispatchWorkItem?
+    /// Monitor levels a profile asked for along with a change of extra
+    /// dimming, by monitor and connection, until the rebuild that holds the
+    /// channel writes them. Touched only on the work queue.
+    private var profileMonitorLevels: [String: Double] = [:]
+    /// A profile picked while a display was still switching extra dimming.
+    /// Only the newest one waits. Main thread only.
+    private var queuedProfile: DisplayProfile?
     /// When each display's remembered level was last known to match the
     /// monitor, so a step can tell a value it just wrote from one that has
     /// been sitting around while the monitor moved on without it.
@@ -532,6 +544,7 @@ final class BrightnessService: ObservableObject {
         syncKeyTap()
         syncKeyboardBrightnessHotkeys()
         syncDisplayBrightnessHotkeys()
+        DisplayProfileService.shared.syncShortcuts()
     }
 
     private func syncDisplayBrightnessHotkeys() {
@@ -643,6 +656,8 @@ final class BrightnessService: ObservableObject {
         ddcPendingSteps = [:]
         pendingDisplayIDs = []
         dimmingSwitches = [:]
+        queuedProfile = nil
+        applyingProfileSlot = nil
         saveLevels()
         displayControlFailure = nil
         displayControlFailureDisplayID = nil
@@ -658,6 +673,7 @@ final class BrightnessService: ObservableObject {
         // Normal app termination uses the synchronous restoration below;
         // gamma also reverts with the process.
         workQueue.async { [weak self] in
+            self?.profileMonitorLevels = [:]
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.restoreManagedDisplays()
@@ -736,11 +752,11 @@ final class BrightnessService: ObservableObject {
     }
 
     func setBrightness(_ value: Double, for id: CGDirectDisplayID,
-                       showOSD: Bool = false, smooth: Bool = false) {
-        guard value.isFinite, dimmingSwitches[id] == nil else { return }
+                       showOSD: Bool = false, smooth: Bool = false, fromProfile: Bool = false) {
+        guard value.isFinite, applyingProfileSlot == nil, dimmingSwitches[id] == nil else { return }
         let clamped = min(max(value, 0), 1)
         let shownInNotch = NotchSupport.routes(.brightness) && NotchService.shared.showBrightness(clamped)
-        if let index = displays.firstIndex(where: { $0.id == id }),
+        if !fromProfile, let index = displays.firstIndex(where: { $0.id == id }),
            displays[index].brightness != clamped {
             displays[index].brightness = clamped
         }
@@ -748,25 +764,28 @@ final class BrightnessService: ObservableObject {
         writeSequence &+= 1
         pendingLevels[id] = PendingWrite(value: clamped,
                                          showOSD: showOSD && !shownInNotch,
-                                         sequence: writeSequence, smooth: smooth)
-        lastApplied[id] = RememberedLevel(value: clamped,
-                                          fingerprint: Self.displayFingerprint(id))
-        levelKnownAt[id] = Date()
-        let levelKey = routes[id]?.levelKey
-        if let levelKey {
-            if routes[id]?.method == .software {
-                savedLevels[levelKey, default: .init()].picture = clamped
-            } else {
-                savedLevels[levelKey, default: .init()].monitor = clamped
-            }
-        }
+                                         sequence: writeSequence, fromProfile: fromProfile, smooth: smooth)
+        if !fromProfile { rememberBrightness(clamped, for: id) }
+        let save = !fromProfile && routes[id]?.levelKey != nil
         let schedule = !drainScheduled
         if schedule { drainScheduled = true }
         stateLock.unlock()
-        if levelKey != nil { scheduleLevelSave() }
+        if save { scheduleLevelSave() }
         guard schedule else { return }
         workQueue.async { [weak self] in
             self?.drainPendingLevels()
+        }
+    }
+
+    /// Callers hold stateLock. Profile writes reach here only after the device accepts them.
+    private func rememberBrightness(_ value: Double, for id: CGDirectDisplayID) {
+        lastApplied[id] = RememberedLevel(value: value, fingerprint: Self.displayFingerprint(id))
+        levelKnownAt[id] = Date()
+        guard let key = routes[id]?.levelKey else { return }
+        if routes[id]?.method == .software {
+            savedLevels[key, default: .init()].picture = value
+        } else {
+            savedLevels[key, default: .init()].monitor = value
         }
     }
 
@@ -779,9 +798,14 @@ final class BrightnessService: ObservableObject {
     }
 
     /// Whether this display's slider has to wait, for a power change or for
-    /// extra dimming to finish switching.
+    /// its level to settle.
     func isBrightnessPending(_ id: CGDirectDisplayID) -> Bool {
-        isDisplayPending(id) || dimmingSwitches[id] != nil
+        isDisplayPending(id) || isLevelSettling(id)
+    }
+
+    /// Whether a profile or extra dimming is still changing this display.
+    func isLevelSettling(_ id: CGDirectDisplayID) -> Bool {
+        applyingProfileSlot != nil || dimmingSwitches[id] != nil
     }
 
     func canToggleDisplay(_ display: BrightnessDisplay) -> Bool {
@@ -2267,6 +2291,24 @@ final class BrightnessService: ObservableObject {
                     // probe on a channel whose answer was already rejected.
                     forcedSoftwareIDs.insert(id)
                     softwarePathKeys[id] = pathKey
+                    // A profile is the exception: it carries a level for the
+                    // monitor too, and only this pass holds its channel.
+                    if let target = profileMonitorLevels.removeValue(forKey: pathKey) {
+                        let maximum: UInt16?
+                        switch ddcProbeLuminance(for: id, service: matched.service,
+                                                 chip: matched.chipAddress,
+                                                 classifyingChannel: true) {
+                        case .replied(_, let ceiling):
+                            maximum = BrightnessSupport.sanitizedMaximum(ceiling)
+                        case .writeOnly: maximum = 100
+                        case .dead: maximum = nil
+                        }
+                        if let maximum {
+                            writeProfileMonitorLevel(target, to: id, key: pathKey,
+                                                     service: matched.service,
+                                                     chip: matched.chipAddress, maximum: maximum)
+                        }
+                    }
                     continue
                 }
                 // A channel that answers reads and never applies its writes
@@ -2382,6 +2424,13 @@ final class BrightnessService: ObservableObject {
                     // instead, which works on any connection.
                     break
                 }
+                if let pathKey, keyIsUnambiguous, let route = newRoutes[id],
+                   let target = profileMonitorLevels.removeValue(forKey: pathKey),
+                   writeProfileMonitorLevel(target, to: id, key: pathKey,
+                                            service: matched.service,
+                                            chip: matched.chipAddress, maximum: route.maximum) {
+                    built[candidate.builtIndex].brightness = target
+                }
             }
         }
 
@@ -2404,6 +2453,9 @@ final class BrightnessService: ObservableObject {
             let levelKey = forcedSoftwareIDs.contains(id) ? softwarePathKeys[id] : nil
             stateLock.lock()
             let saved = levelKey.flatMap { savedLevels[$0] }
+            // Discovery can publish the display before DDC supplies its connection key.
+            let reconnecting = !previousTopology.contains(id)
+                || (levelKey != nil && routes[id]?.levelKey != levelKey)
             var value = levelKey != nil
                 ? saved?.picture ?? 1
                 : BrightnessSupport.softwareDimToRestore(
@@ -2416,9 +2468,9 @@ final class BrightnessService: ObservableObject {
             // replugged precisely to recover a black picture, so the saved
             // dim returns floored to a visible level. Extra dimming was asked
             // for, so it keeps the lower floor its own switch uses.
-            if !previousTopology.contains(id) {
+            if reconnecting {
                 let floored = levelKey != nil
-                    ? BrightnessSupport.restoredPictureLevel(value)
+                    ? max(value, BrightnessSupport.reconnectedPictureFloor)
                     : BrightnessSupport.reconnectedDimLevel(value)
                 if floored != value {
                     Self.log.log("display \(id) returned dimmed to \(value); raising to \(floored)")
@@ -2471,7 +2523,7 @@ final class BrightnessService: ObservableObject {
                 let id = resolved[index].id
                 resolved[index].brightness = BrightnessSupport.brightnessAfterRebuild(
                     probed: resolved[index].brightness,
-                    pending: pendingLevels[id]?.value)
+                    pending: pendingLevels[id].flatMap { $0.fromProfile ? nil : $0.value })
             }
             supportsBrightnessOSD = resolved.contains { display in
                 guard display.isActive, newRoutes[display.id] != nil else { return false }
@@ -2504,6 +2556,9 @@ final class BrightnessService: ObservableObject {
         }
         stateLock.unlock()
         guard !stale else { return }
+        // A level whose monitor did not answer this pass is dropped: it must
+        // not land on its own whenever the monitor comes back.
+        profileMonitorLevels = [:]
         if !unserved.isEmpty {
             Self.log.log("ddc displays \(unserved.sorted().map(String.init).joined(separator: ","), privacy: .public) have no service yet; retry delay \(retryDelay.map { String($0) } ?? "exhausted", privacy: .public)")
         }
@@ -2519,6 +2574,11 @@ final class BrightnessService: ObservableObject {
             }
             if !self.dimmingSwitches.isEmpty {
                 self.dimmingSwitches = self.dimmingSwitches.filter { $0.value > generation }
+            }
+            if self.dimmingSwitches.isEmpty, let queued = self.queuedProfile {
+                self.apply(queued)
+            } else {
+                self.settleProfile()
             }
             self.scheduleLevelSave()
             if self.drawableDisplays != drawableIDs { self.drawableDisplays = drawableIDs }
@@ -2582,7 +2642,27 @@ final class BrightnessService: ObservableObject {
             Self.log.log("wrote display \(id) route \(String(describing: route.method), privacy: .public) level \(value) ok \(writeSucceeded)")
             if route.method == .ddc, writeSucceeded, route.ddcReadable,
                CGDisplayIsAsleep(id) == 0 {
-                scheduleDDCConfirmation(for: id, route: route, sliderValue: value)
+                if pending.fromProfile {
+                    let expected = BrightnessSupport.deviceValue(for: value, maximum: route.maximum)
+                    pendingDDCConfirmations[id] = (route.ddcPathKey, expected)
+                    writeSucceeded = runDDCConfirmation(for: id)
+                } else {
+                    scheduleDDCConfirmation(for: id, route: route, sliderValue: value)
+                }
+            }
+            if pending.fromProfile, writeSucceeded {
+                stateLock.lock()
+                let current = writeGeneration == rebuildGeneration && pendingLevels[id] == nil
+                if current { rememberBrightness(value, for: id) }
+                stateLock.unlock()
+                if current {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.running, writeGeneration == self.rebuildGeneration,
+                              let index = self.displays.firstIndex(where: { $0.id == id }) else { return }
+                        self.displays[index].brightness = value
+                        self.scheduleLevelSave()
+                    }
+                }
             }
             if route.method == .ddc, !writeSucceeded, route.ddcReadable == false,
                let pathKey = route.ddcPathKey,
@@ -2642,15 +2722,16 @@ final class BrightnessService: ObservableObject {
     /// written accepts its commands without applying them, and enough
     /// consecutive divergences hand the display to picture dimming
     /// automatically.
-    private func runDDCConfirmation(for id: CGDirectDisplayID) {
-        guard let pending = pendingDDCConfirmations.removeValue(forKey: id) else { return }
+    @discardableResult
+    private func runDDCConfirmation(for id: CGDirectDisplayID) -> Bool {
+        guard let pending = pendingDDCConfirmations.removeValue(forKey: id) else { return false }
         stateLock.lock()
         let route = routes[id]
         stateLock.unlock()
         guard let route, route.method == .ddc, route.ddcReadable,
               let service = route.service, route.ddcPathKey == pending.pathKey,
               !(route.ddcPathKey.map { forcedSoftwarePaths().contains($0) } ?? false),
-              CGDisplayIsAsleep(id) == 0 else { return }
+              CGDisplayIsAsleep(id) == 0 else { return false }
         let confirmingRead: BrightnessSupport.ConfirmingRead
         switch ddcProbeLuminance(for: id, service: service, chip: route.chipAddress) {
         case .replied(let current, _): confirmingRead = .replied(current: current)
@@ -2692,6 +2773,7 @@ final class BrightnessService: ObservableObject {
         case .inconclusive:
             Self.log.log("ddc readback for display \(id) settled nothing: no reply")
         }
+        return decision.verdict == .confirmed
     }
 
     /// A key step reaches a system display the way the system's own keys do:
@@ -2855,7 +2937,12 @@ final class BrightnessService: ObservableObject {
     /// drag released right before the click still reaches the monitor. The
     /// slider is held until the rebuild publishes the new route, because a
     /// value chosen for one side means nothing on the other.
-    func setExtraDimming(_ enabled: Bool, for id: CGDirectDisplayID) {
+    ///
+    /// A profile also passes the levels to land on. The monitor's is written
+    /// by the rebuild this queues, which is the one place that holds the
+    /// channel in both directions of the switch.
+    func setExtraDimming(_ enabled: Bool, for id: CGDirectDisplayID,
+                         monitor: Double? = nil, picture: Double? = nil) {
         stateLock.lock()
         let levelKey = routes[id]?.levelKey
         stateLock.unlock()
@@ -2870,10 +2957,12 @@ final class BrightnessService: ObservableObject {
             self.stateLock.lock()
             self.lastApplied[id] = nil
             self.levelKnownAt[id] = nil
+            if let picture { self.savedLevels[levelKey, default: .init()].picture = picture }
             if enabled, let picture = self.savedLevels[levelKey]?.picture {
                 self.savedLevels[levelKey]?.picture = BrightnessSupport.restoredPictureLevel(picture)
             }
             self.stateLock.unlock()
+            self.profileMonitorLevels[levelKey] = monitor
             let defaults = UserDefaults.standard
             let stored = defaults.stringArray(forKey: DefaultsKey.brightnessForcedSoftwarePaths) ?? []
             let updated = BrightnessSupport.updatedWriteOnlyDDCPaths(
@@ -2893,6 +2982,129 @@ final class BrightnessService: ObservableObject {
                 self.stateLock.unlock()
                 self.dimmingSwitches[id] = generation
             }
+        }
+    }
+
+    // MARK: - Profiles
+
+    /// Writes a profile's level to the monitor from inside a rebuild (work
+    /// queue), before the new routes are published.
+    @discardableResult
+    private func writeProfileMonitorLevel(_ level: Double, to id: CGDirectDisplayID, key: String,
+                                          service: CFTypeRef, chip: UInt32, maximum: UInt16) -> Bool {
+        let packet = BrightnessSupport.writePacket(
+            code: BrightnessSupport.luminanceCode,
+            value: BrightnessSupport.deviceValue(for: level, maximum: maximum))
+        let written = ddcSend(to: id, service: service, chip: chip, packet: packet)
+        if written {
+            stateLock.lock()
+            savedLevels[key, default: .init()].monitor = level
+            levelKnownAt[id] = Date()
+            stateLock.unlock()
+        }
+        Self.log.log("display \(id) profile monitor level \(level) ok \(written)")
+        return written
+    }
+
+    /// How each adjustable display is named in a profile. The physical
+    /// monitor alone is enough, so a profile survives a change of port; two
+    /// identical monitors, or one that does not identify itself, go by their
+    /// connection, and are left out when even that is shared. Main thread only.
+    private func profileKeys(for profile: DisplayProfile? = nil) -> [CGDirectDisplayID: String] {
+        let ids = displays.filter { $0.isActive && $0.method != nil }.map(\.id)
+        let fingerprints = Dictionary(uniqueKeysWithValues: ids.compactMap { id in
+            Self.restorationDisplayFingerprint(id).map { (id, $0) }
+        })
+        stateLock.lock()
+        let paths = routes.compactMapValues(\.levelKey)
+        stateLock.unlock()
+        return ids.reduce(into: [:]) { keys, id in
+            let fingerprint = fingerprints[id]
+            let isUnique = fingerprint != nil
+                && fingerprints.values.filter { $0 == fingerprint }.count == 1
+            // A generic serial does not become unique when its twin is unplugged.
+            let path = paths[id]
+            if let path, profile?.displays[path] != nil || CGDisplaySerialNumber(id) == 0 {
+                keys[id] = path
+            } else {
+                keys[id] = isUnique ? fingerprint : path
+            }
+        }
+    }
+
+    /// What every adjustable display shows now, ready to be saved.
+    func currentProfileLevels(for profile: DisplayProfile? = nil) -> [String: DisplayProfile.Level] {
+        let keys = profileKeys(for: profile)
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return displays.reduce(into: [:]) { levels, display in
+            guard let key = keys[display.id] else { return }
+            let saved = routes[display.id]?.levelKey.flatMap { savedLevels[$0] }
+            levels[key] = DisplayProfileSupport.level(
+                of: display, extraDimming: extraDimmingPreferred.contains(display.id), saved: saved)
+        }
+    }
+
+    /// Takes each display in the profile to its saved level. Displays that
+    /// are away, off or not in the profile are left as they are.
+    func apply(_ profile: DisplayProfile) {
+        guard running else { return }
+        guard dimmingSwitches.isEmpty else {
+            queuedProfile = profile
+            applyingProfileSlot = profile.slot
+            return
+        }
+        queuedProfile = nil
+        applyingProfileSlot = nil
+        let keys = profileKeys(for: profile)
+        for display in displays where !pendingDisplayIDs.contains(display.id) {
+            guard let key = keys[display.id], let target = profile.displays[key] else { continue }
+            let extra = extraDimmingPreferred.contains(display.id)
+            if display.method == .ddc, !target.extraDimming, let picture = target.picture {
+                stateLock.lock()
+                if let path = routes[display.id]?.levelKey {
+                    savedLevels[path, default: .init()].picture = BrightnessSupport.restoredPictureLevel(picture)
+                }
+                stateLock.unlock()
+                scheduleLevelSave()
+            }
+            guard let step = DisplayProfileSupport.step(
+                to: target, from: display, extraDimming: extra) else { continue }
+            switch step {
+            case .level(let level):
+                setBrightness(level, for: display.id, fromProfile: true)
+            case .extraDimming(let enabled, let monitor, let picture):
+                setExtraDimming(enabled, for: display.id, monitor: monitor, picture: picture)
+            }
+        }
+        // Only now: the levels above go through the same door that stays
+        // shut to everyone else until they land.
+        applyingProfileSlot = profile.slot
+        settleProfile()
+    }
+
+    /// Frees the controls once the profile's last write is done. Extra
+    /// dimming ends in a rebuild, which calls this again when it publishes.
+    private func settleProfile() {
+        guard applyingProfileSlot != nil, dimmingSwitches.isEmpty else { return }
+        profileRun += 1
+        let run = profileRun
+        workQueue.async { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.profileRun == run, self.dimmingSwitches.isEmpty else { return }
+                self.applyingProfileSlot = nil
+            }
+        }
+    }
+
+    /// Whether every connected display the profile names already shows its
+    /// saved level.
+    func isShowing(_ profile: DisplayProfile) -> Bool {
+        let connected = profileKeys(for: profile).values.filter { profile.displays[$0] != nil }
+        let current = currentProfileLevels(for: profile)
+        return !connected.isEmpty && connected.allSatisfy { key in
+            guard let target = profile.displays[key], let level = current[key] else { return false }
+            return DisplayProfileSupport.matches(target, level)
         }
     }
 

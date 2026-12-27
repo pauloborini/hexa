@@ -620,6 +620,7 @@ struct FeatureWorkspaceView: View {
             case .dockDisplayLock: DockDisplayLockView()
             case .menuBarHiding: MenuBarHidingView()
             case .windowManager: WindowManagerView(settingsMode: state.featureSettingsMode)
+            case .cleaningMode: CleaningModeView()
             case .mediaTools: MediaWorkspaceView(compact: false, toolPickerHoisted: true)
             case .appUpdates:
                 if state.featureSettingsMode {
@@ -720,7 +721,8 @@ struct FeatureWorkspaceView: View {
         }
         switch state.feature {
         case .mixer, .keepAwake, .brightness, .fanControl, .connectedDevices,
-             .appUpdates, .screenshot, .screenOCR, .maintenanceTasks, .menuBarHiding, .windowManager:
+             .appUpdates, .screenshot, .screenOCR, .maintenanceTasks, .menuBarHiding, .windowManager,
+             .cleaningMode:
             return true
         default:
             return false

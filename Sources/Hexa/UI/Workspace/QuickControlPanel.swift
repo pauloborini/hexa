@@ -22,6 +22,7 @@ struct QuickControlPanel: View {
     @ObservedObject private var protection = DiskProtectionService.shared
     @ObservedObject private var maintenance = MaintenanceTasksService.shared
     @ObservedObject private var brightness = BrightnessService.shared
+    @ObservedObject private var displayProfiles = DisplayProfileService.shared
     @ObservedObject private var permissions = Permissions.shared
     @State private var selectedDisplayID: CGDirectDisplayID?
     @State private var contentHeight: CGFloat = 0
@@ -44,9 +45,12 @@ struct QuickControlPanel: View {
     @AppStorage(DefaultsKey.panelUtilityPortManager) private var showPortManager = true
     @AppStorage(DefaultsKey.panelUtilityKillProcess) private var showKillProcess = true
     @AppStorage(DefaultsKey.panelUtilityMixer) private var showMixer = true
+    @AppStorage(DefaultsKey.panelUtilityCleaningMode) private var showCleaningMode = false
     @AppStorage(DefaultsKey.panelUtilityPurgeMemory) private var showPurgeMemory = true
     @AppStorage(DefaultsKey.panelUtilityFlushDNS) private var showFlushDNS = true
     @AppStorage(DefaultsKey.panelQuickBrightness) private var showQuickBrightness = true
+    @AppStorage(DefaultsKey.panelDisplayProfiles) private var showDisplayProfiles = false
+    @AppStorage(DefaultsKey.panelQuickSound) private var showQuickSound = false
     @AppStorage(DefaultsKey.brightnessControlEnabled) private var brightnessControlEnabled = false
     @AppStorage(DefaultsKey.brightnessOSDEnabled) private var brightnessOSDEnabled = false
 
@@ -164,7 +168,7 @@ struct QuickControlPanel: View {
 
     // MARK: - Body composition
 
-    /// Corpo do popover em faixas de largura total: status, ações, brilho e,
+    /// Corpo do popover em faixas de largura total: status, ações, brilho, som e,
     /// por último, os discos. A altura é medida aqui para que só esta área
     /// role quando passar do teto.
     private var bodyContent: some View {
@@ -187,6 +191,10 @@ struct QuickControlPanel: View {
 
             quickBrightnessCard
 
+            if hasQuickSound {
+                QuickSoundCard()
+            }
+
             if !awaitsFirstReading {
                 diskStrip
             }
@@ -205,7 +213,11 @@ struct QuickControlPanel: View {
     /// O corpo aparece quando há qualquer faixa para mostrar. Discos entram
     /// pela disponibilidade da feature, mesmo antes da primeira leitura.
     private var hasPanelBody: Bool {
-        hasStatusFeatures || hasDiskEnabled || hasActionRows || hasQuickBrightness
+        hasStatusFeatures || hasDiskEnabled || hasActionRows || hasQuickBrightness || hasQuickSound
+    }
+
+    private var hasQuickSound: Bool {
+        showQuickSound && AppFeature.mixer.isAvailable
     }
 
     /// Features de status armadas. A faixa aparece com traços enquanto a
@@ -588,6 +600,7 @@ struct QuickControlPanel: View {
             || (showPortManager && AppFeature.portManager.isAvailable)
             || (showKillProcess && AppFeature.killProcess.isAvailable)
             || (showMixer && AppFeature.mixer.isAvailable)
+            || (showCleaningMode && AppFeature.cleaningMode.isAvailable)
             || (showPurgeMemory && AppFeature.maintenanceTasks.isAvailable)
             || (showFlushDNS && AppFeature.maintenanceTasks.isAvailable)
     }
@@ -672,6 +685,24 @@ struct QuickControlPanel: View {
                     ) {
                         appDelegate()?.closePopover()
                         FeatureWorkspaceWindow.shared.show(.mixer)
+                    }
+                }
+                if showCleaningMode, AppFeature.cleaningMode.isAvailable {
+                    quickShortcutButton(
+                        icon: AppFeature.cleaningMode.symbolName,
+                        title: l10n.s.cleaningMenuItem,
+                        warning: permissions.accessibility
+                            ? nil : "\(l10n.s.permissionRequired): \(l10n.s.permissionAccessibility)"
+                    ) {
+                        appDelegate()?.closePopover()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                            CleaningModeService.shared.start()
+                            // A session that could not start explains why on
+                            // its own page.
+                            if CleaningModeService.shared.failure != nil {
+                                FeatureWorkspaceWindow.shared.show(.cleaningMode)
+                            }
+                        }
                     }
                 }
                 if showPurgeMemory, AppFeature.maintenanceTasks.isAvailable {
@@ -909,12 +940,12 @@ struct QuickControlPanel: View {
                         .controlSize(.small)
                         .disabled(brightness.isBrightnessPending(display.id))
                         .accessibilityLabel(display.name)
-                    Text("\(Int((display.brightness * 100).rounded()))%")
-                        .font(.hexa(.data))
-                        .monospacedDigit()
-                        .foregroundStyle(HexaTheme.fgSecondary)
-                        .frame(minWidth: 38, alignment: .trailing)
+                    BrightnessReadout(display: display)
                     ExtraDimmingButton(display: display, compact: true, inline: true)
+                }
+
+                if showDisplayProfiles, !displayProfiles.profiles.isEmpty {
+                    DisplayProfileButtons()
                 }
             }
             .padding(HexaTheme.Spacing.s)

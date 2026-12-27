@@ -21,6 +21,7 @@ struct ShortcutsSettings: View {
     private var availableRoles: [GlobalShortcutRole] {
         GlobalShortcutRole.availableRoles(isAvailable: { $0.isAvailable }).filter { role in
             role != .displayBrightnessDecrease && role != .displayBrightnessIncrease
+                && !GlobalShortcutRole.displayProfiles.contains(role)
         }.filter {
             !$0.isKeyboardBrightness || BrightnessService.keyboardLightIsSupported
         }

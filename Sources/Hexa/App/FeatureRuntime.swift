@@ -288,6 +288,7 @@ final class FeatureRuntime: ObservableObject {
             MainActor.assumeIsolated { MenuBarHidingService.shared.syncWithPreferences() }
         },
         .windowManager: { WindowManagerService.shared.syncWithPreferences() },
+        .cleaningMode: { CleaningModeService.shared.syncWithPreferences() },
         .appUpdates: { AppUpdatesService.shared.syncWithPreferences() },
         .monitorCPU: { FeatureRuntime.syncMonitor() },
         .monitorGPU: { FeatureRuntime.syncMonitor() },
