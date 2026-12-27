@@ -30,7 +30,10 @@ class CheckIndexTests(unittest.TestCase):
         (self.issues_dir / filename).write_text(issue_text(iid, estado), encoding="utf-8")
 
     def test_readme_states_id_format_and_eligibility(self):
-        text = (REPO / ".app-work" / "issues" / "README.md").read_text(encoding="utf-8")
+        readme = REPO / ".app-work" / "issues" / "README.md"
+        if not readme.is_file():
+            self.skipTest("Protocolo local de issues ausente")
+        text = readme.read_text(encoding="utf-8")
         self.assertIn("no mínimo três dígitos", text)
         self.assertIn("ISSUE-1000", text)
         self.assertIn("versão distribuída", text)

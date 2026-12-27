@@ -12,7 +12,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 
 ISSUE_FILE_RE = re.compile(r"^ISSUE-(\d+)\.md$")
-STATUS_RE = re.compile(r"\*\*Estado:\*\*\s*(\S.*)$", re.MULTILINE)
+STATUS_RE = re.compile(r"^[ \t]*\*\*Estado:\*\*[ \t]*(\S.*)$", re.MULTILINE)
 
 
 def format_issue_id(number):
