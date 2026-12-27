@@ -100,7 +100,7 @@ O script realiza as seguintes etapas automaticamente:
    HEXA_CODESIGN_IDENTITY=<IDENTIDADE> ./build.sh
    ```
 
-> **Assinatura e Ícones da menu bar no macOS 27:** no macOS 27 o módulo Ícones da menu bar só ativa quando o app está assinado com um certificado **Developer ID Application**; com outra identidade (por exemplo, Apple Development) ele aparece como indisponível. O `build.sh` não prefere Developer ID: para testar esse módulo no macOS 27, force a identidade com `HEXA_CODESIGN_IDENTITY=<IDENTIDADE_DEVELOPER_ID>`. A prévia de DMG (seção 5) já prefere Developer ID quando ele existe no Keychain.
+> **Assinatura e Ícones da barra de menus no macOS 27:** no macOS 27 o módulo Ícones da barra de menus só ativa quando o app está assinado com um certificado **Developer ID Application**; com outra identidade (por exemplo, Apple Development) ele aparece como indisponível. O `build.sh` não prefere Developer ID: para testar esse módulo no macOS 27, force a identidade com `HEXA_CODESIGN_IDENTITY=<IDENTIDADE_DEVELOPER_ID>`. A prévia de DMG (seção 5) já prefere Developer ID quando ele existe no Keychain.
 
 ### Comandos de Utilização
 

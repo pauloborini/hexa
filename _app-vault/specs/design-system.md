@@ -846,12 +846,26 @@ As quatro ações da tela Sobre (`UI/Settings/AboutSettings.swift`) usam o mesmo
 
 Provas: `swift build` (todos os alvos), `swift test` (652 testes, zero falhas), `./build.sh` com bundle em `build/hexa.app` assinado localmente e `git diff HEAD --check` limpo. Pendente de prova: inspeção visual dos dois temas (normal, hover, pressionado e foco por teclado nas quatro ações) pelo operador.
 
-## Painel rápido: Escurecimento extra e Mixer, 2026-12-23
+## Central de comando: Escurecimento extra e Mixer, 2026-12-23
 
-O bloco de telas do `QuickControlPanel` ganha, na mesma linha do slider e da porcentagem, o botão "Escurecimento extra" (`ExtraDimmingButton`, `UI/MenuPanel/BrightnessSection.swift`), o mesmo componente da página "Telas" e do painel da ilha. Ele substitui o `SoftwareDimmingButton` e os dois rótulos antigos, e aparece em todo monitor DDC externo identificável, com ou sem leitura (DEC-013). Ligado, usa `checkmark.circle.fill` e `fg.primary`; desligado, `circle.lefthalf.filled` e `fg.secondary`; o foco por teclado usa `focusRing`. Com o escurecimento ligado, o nível em que o monitor ficou aparece em `label` e `fg.secondary` ("Monitor: 0%"), antes do botão no painel rápido e à direita nas demais superfícies, porque a porcentagem do slider passa a ser a da imagem. Slider e botão ficam desabilitados enquanto a troca de modo termina.
+O bloco de telas do `QuickControlPanel` ganha, na mesma linha do slider e da porcentagem, o botão "Escurecimento extra" (`ExtraDimmingButton`, `UI/MenuPanel/BrightnessSection.swift`), o mesmo componente da página "Telas" e do painel da ilha. Ele substitui o `SoftwareDimmingButton` e os dois rótulos antigos, e aparece em todo monitor DDC externo identificável, com ou sem leitura (DEC-013). Ligado, usa `checkmark.circle.fill` e `fg.primary`; desligado, `circle.lefthalf.filled` e `fg.secondary`; o foco por teclado usa `focusRing`. Com o escurecimento ligado, o nível em que o monitor ficou aparece em `label` e `fg.secondary` ("Monitor: 0%"), antes do botão na central de comando e à direita nas demais superfícies, porque a porcentagem do slider passa a ser a da imagem. Slider e botão ficam desabilitados enquanto a troca de modo termina.
 
 Na faixa de discos, o espaço entre colunas passa de `Spacing.s` para `Spacing.l`, com o divisor no centro: 8 pt de respiro de cada lado, em vez de 4 pt.
 
 A grade de "Ações rápidas" ganha o atalho do Mixer, que abre a tela do módulo e é governado por `panelUtilityMixer`, com a chave correspondente nos ajustes da central. `monitorShowMixer` continua governando somente o painel da ilha.
 
 Nenhum token, primitive ou par de contraste novo. String nova: `monitorLevelFormat`, nos 15 idiomas. Pendente de prova: inspeção visual pelo operador nos dois temas, com um e com vários monitores, e VoiceOver no botão.
+
+## Perfis de tela, bloco de som e Modo de limpeza, 2026-12-23
+
+No bloco de telas da central de comando (`QuickControlPanel`), os perfis ocupam uma linha de botões de mesma largura abaixo do slider (`DisplayProfileButtons`), só quando a opção está ligada e existe perfil salvo. Altura `Density.rowCompact`, raio `Radius.control`, texto `label` em uma linha com truncamento e o nome completo no `help`. O perfil que as telas já mostram, ou o que está sendo aplicado, usa `selection.bg` com `fg.primary`; os demais, fundo transparente com `fg.secondary` e borda `border.hairline`; o foco por teclado troca a borda por `focusRing` de 2 pt.
+
+Enquanto um perfil é aplicado, ou o escurecimento extra muda, a porcentagem dá lugar a um indicador de carregamento no mesmo espaço (`BrightnessReadout`) e os controles de brilho ficam desabilitados, sem mudança de layout (DEC-056).
+
+Na página "Telas", cada perfil é uma linha de leitura: nome, botão de aplicar (ou a etiqueta "Em uso", ou o carregamento) e um lápis. O lápis troca a linha por um cartão de edição em `surface.inset` com o nome já em foco, a opção de trocar os níveis salvos, quando eles diferem dos atuais, e as ações Excluir, Cancelar e Salvar. Return salva e Esc cancela; excluir pede confirmação. Um perfil recém-salvo abre direto na edição do nome.
+
+O bloco de som (`QuickSoundCard`, `UI/MenuPanel/SoundSections.swift`) usa o mesmo casco do bloco de telas e vem logo depois dele: uma linha de volume com mudo, slider e porcentagem, e uma linha com a saída e a entrada lado a lado. Cada uma é um menu com rótulo, altura `Density.rowCompact` e largura igual, que lista os dispositivos escolhidos ou todos. A altura do bloco não cresce com o número de dispositivos. Em saídas sem volume próprio, a linha de volume não aparece (DEC-057).
+
+O Modo de limpeza usa o ícone `lock.display`. A sessão cobre cada tela com uma janela preta em aparência escura, com o título em `featureTitle`, a instrução de saída em `heading` e o tempo restante em `label` e `data` (DEC-058).
+
+Nenhum token ou par de contraste novo; o preto da sessão é a cor da janela, não um token de superfície. Strings novas em `DisplayProfileStrings`, `SoundStrings` e `CleaningModeStrings`, nos 15 idiomas. Pendente de prova: inspeção visual pelo operador nos dois temas, navegação por teclado e VoiceOver.
