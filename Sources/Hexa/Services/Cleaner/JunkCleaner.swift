@@ -812,14 +812,15 @@ final class JunkCleaner: ObservableObject {
         clearSpaceInventory()
         clearLargeFiles()
         phase = .scanning
-        let screenshots = attended ? Self.screenshotSearch() : nil
+        let includeSystem = home == NSHomeDirectory()
+        let screenshots = attended ? Self.screenshotSearch(home: home) : nil
         let conversationDays = Self.codingConversationSearchDays(attended: attended)
         let ignoreStore = self.ignoreStore
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard !cancellation.isCancelled else { return }
             let initialMatcher = IgnoredMatcher(paths: ignoreStore.pathSet())
-            let installed = Self.installedBundleIDs(cancellation: cancellation)
+            let installed = Self.installedBundleIDs(cancellation: cancellation, home: home)
             guard !cancellation.isCancelled else { return }
             let pluginIDs = Self.audioPluginBundleIDs(cancellation: cancellation, home: home)
             let ownership = OwnershipDiscovery(installed: installed.union(pluginIDs))
@@ -842,13 +843,13 @@ final class JunkCleaner: ObservableObject {
             }
             let categories: [(CleanerSupport.Category, () -> [Item])] = [
                 (.leftovers, {
-                    let found = Self.scanLeftovers(ownership: ownership, home: home, cancellation: cancellation)
+                    let found = Self.scanLeftovers(ownership: ownership, home: home, includeSystemLibrary: includeSystem, cancellation: cancellation)
                     claimed.formUnion(found.map { $0.url.standardizedFileURL.path })
                     return Self.filterIgnoredItems(found, using: initialMatcher)
                 }),
                 (.loginItems, {
                     Self.filterIgnoredItems(
-                        Self.scanOrphanedLaunchPlists(ownership: ownership, cancellation: cancellation),
+                        Self.scanOrphanedLaunchPlists(ownership: ownership, home: home, cancellation: cancellation),
                         using: initialMatcher
                     )
                 }),
@@ -873,10 +874,10 @@ final class JunkCleaner: ObservableObject {
                     }
                 }),
                 (.caches, { Self.filterIgnoredItems(Self.scanCaches(excluding: claimed, home: home, ownership: cacheOwnership), using: initialMatcher) }),
-                (.logs, { Self.filterIgnoredItems(Self.scanLogs(excluding: claimed, ownership: cacheOwnership), using: initialMatcher) }),
-                (.developer, { Self.filterIgnoredItems(Self.scanDeveloperJunk(xcodeIsRunning: xcodeIsRunning), using: initialMatcher) }),
+                (.logs, { Self.filterIgnoredItems(Self.scanLogs(excluding: claimed, home: home, ownership: cacheOwnership), using: initialMatcher) }),
+                (.developer, { Self.filterIgnoredItems(Self.scanDeveloperJunk(home: home, xcodeIsRunning: xcodeIsRunning), using: initialMatcher) }),
                 (.trash, { Self.scanTrash(home: home, matcher: initialMatcher, cancellation: cancellation) }),
-                (.deviceBackups, { Self.filterIgnoredItems(Self.scanDeviceBackups(), using: initialMatcher) }),
+                (.deviceBackups, { Self.filterIgnoredItems(Self.scanDeviceBackups(home: home), using: initialMatcher) }),
                 (.packageCaches, { Self.filterIgnoredItems(Self.scanPackageCaches(home: home), using: initialMatcher) }),
             ] + (screenshots.map { search in
                 [(.screenshots, { Self.filterIgnoredItems(Self.scanScreenshots(in: search.folders, days: search.days), using: initialMatcher) })]
@@ -1513,11 +1514,12 @@ final class JunkCleaner: ObservableObject {
     /// alive: apps found in the application folders (three levels deep,
     /// covering subfolders and suites), everything currently running, and
     /// login item helpers nested inside those apps.
-    private static func installedBundleIDs(cancellation: CleanerSupport.ScanCancellation? = nil) -> Set<String> {
+    private static func installedBundleIDs(cancellation: CleanerSupport.ScanCancellation? = nil,
+                                           home: String = NSHomeDirectory()) -> Set<String> {
         var ids = Set<String>()
         let fm = FileManager.default
-        let roots = ["/Applications", "/System/Applications",
-                     NSHomeDirectory() + "/Applications"]
+        var roots = [home + "/Applications"]
+        if home == NSHomeDirectory() { roots += ["/Applications", "/System/Applications"] }
 
         func remember(app url: URL) {
             if let id = Bundle(url: url)?.bundleIdentifier {
@@ -1813,12 +1815,11 @@ final class JunkCleaner: ObservableObject {
     /// Launch agents and daemons whose every referenced executable is gone
     /// and whose label has no living owner: the classic ghost that keeps a
     /// deleted app listed under Login Items and Extensions.
-    private static func scanOrphanedLaunchPlists(ownership: OwnershipDiscovery,
+    private static func scanOrphanedLaunchPlists(ownership: OwnershipDiscovery, home: String,
                                                   cancellation: CleanerSupport.ScanCancellation?) -> [Item] {
         let fm = FileManager.default
-        let roots = [NSHomeDirectory() + "/Library/LaunchAgents",
-                     "/Library/LaunchAgents",
-                     "/Library/LaunchDaemons"]
+        var roots = [home + "/Library/LaunchAgents"]
+        if home == NSHomeDirectory() { roots += ["/Library/LaunchAgents", "/Library/LaunchDaemons"] }
         var found: [Item] = []
         for root in roots {
             guard cancellation?.isCancelled != true else { return [] }
@@ -1897,11 +1898,11 @@ final class JunkCleaner: ObservableObject {
         return sorted(found)
     }
 
-    private static func scanLogs(excluding claimed: Set<String>,
+    private static func scanLogs(excluding claimed: Set<String>, home: String,
                                  ownership: CleanerSupport.OwnershipIndex? = nil) -> [Item] {
         let fm = FileManager.default
         var found: [Item] = []
-        let logsDir = NSHomeDirectory() + "/Library/Logs"
+        let logsDir = home + "/Library/Logs"
         if let entries = try? fm.contentsOfDirectory(atPath: logsDir) {
             for entry in entries where entry != "DiagnosticReports"
                 && !entry.hasPrefix(".")
@@ -1925,11 +1926,11 @@ final class JunkCleaner: ObservableObject {
         return sorted(found)
     }
 
-    private static func scanDeveloperJunk(xcodeIsRunning: Bool = false) -> [Item] {
+    private static func scanDeveloperJunk(home: String, xcodeIsRunning: Bool = false) -> [Item] {
         let fm = FileManager.default
         var found: [Item] = []
         for path in CleanerPolicy.developerJunkPaths {
-            let url = URL(fileURLWithPath: NSHomeDirectory() + path)
+            let url = URL(fileURLWithPath: home + path)
             guard fm.fileExists(atPath: url.path) else { continue }
             let size = directorySize(of: url, fm: fm)
             guard size > 0 else { continue }
@@ -1946,9 +1947,9 @@ final class JunkCleaner: ObservableObject {
     /// user's safety net, so every find starts unchecked and names the
     /// device and the backup date. Without Full Disk Access the folder is
     /// unreadable and nothing is offered.
-    private static func scanDeviceBackups() -> [Item] {
+    private static func scanDeviceBackups(home: String) -> [Item] {
         let fm = FileManager.default
-        let root = NSHomeDirectory() + "/Library/Application Support/MobileSync/Backup"
+        let root = home + "/Library/Application Support/MobileSync/Backup"
         guard let entries = try? fm.contentsOfDirectory(atPath: root) else { return [] }
         var found: [Item] = []
         for entry in entries where !entry.hasPrefix(".") {
@@ -2106,17 +2107,16 @@ final class JunkCleaner: ObservableObject {
 
     /// The folders and age of the forgotten screenshot search, or nil when
     /// the user turned it off.
-    private static func screenshotSearch() -> (folders: [URL], days: Int)? {
+    private static func screenshotSearch(home: String) -> (folders: [URL], days: Int)? {
         let days = CleanerPolicy.sanitizedScreenshotAgeDays(
             UserDefaults.standard.integer(forKey: DefaultsKey.cleanerScreenshotAgeDays))
         guard days > 0 else { return nil }
-        return (screenshotFolders(), days)
+        return (screenshotFolders(home: home), days)
     }
 
     /// Where macOS saves screenshots and, when its screenshot tool is
     /// installed, where this app saves its own.
-    private static func screenshotFolders() -> [URL] {
-        let home = NSHomeDirectory()
+    private static func screenshotFolders(home: String = NSHomeDirectory()) -> [URL] {
         let location = CFPreferencesCopyAppValue("location" as CFString,
                                                  "com.apple.screencapture" as CFString) as? String
         var paths = [CleanerSupport.screenshotFolder(location: location, home: home)]
