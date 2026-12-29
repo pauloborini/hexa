@@ -102,6 +102,13 @@ struct FeatureWorkspaceView: View {
 
     var body: some View {
         workspace
+            .overlay(alignment: .topTrailing) {
+                if state.visible {
+                    ActivityIndicator()
+                        .padding(.trailing, HexaTheme.Spacing.xxl)
+                        .frame(height: FeatureWorkspaceMetrics.workspaceTopInset)
+                }
+            }
             .background(HexaTheme.surfaceBase)
             .ignoresSafeArea(.container, edges: .top)
             .onChange(of: state.showsSettings) { _, _ in
@@ -155,21 +162,36 @@ struct FeatureWorkspaceView: View {
         } else if state.feature.isAvailable {
             // Scaffold único da coluna direita: largura travada no
             // espaço complementar (580pt), imutável e incompressível (spec §7).
-            HexaScreenScaffold(
-                title: title,
-                subtitle: subtitle,
-                scrolls: operationScrolls,
-                trailing: { headerTrailing },
-                pinned: { pinnedTabs },
-                content: {
-                    operation
-                        .id(isMonitor ? (state.monitorTabIsSettings ? "monitor-settings" : state.metric.rawValue) : (isDynamicIsland ? "notch-\(state.notchTab)" : (state.featureSettingsMode ? "\(state.feature.rawValue)-settings" : state.feature.rawValue)))
-                })
-                .frame(width: FeatureWorkspaceMetrics.width - FeatureWorkspaceMetrics.sidebarWidth)
-                .frame(maxHeight: .infinity, alignment: .topLeading)
-                .fixedSize(horizontal: true, vertical: false)
-                .clipped()
-                .environment(\.featureWorkspacePresentation, true)
+            ScrollViewReader { proxy in
+                HexaScreenScaffold(
+                    title: title,
+                    subtitle: subtitle,
+                    scrolls: operationScrolls,
+                    trailing: { headerTrailing },
+                    pinned: { pinnedTabs },
+                    content: {
+                        if let revealed = state.revealedActivity, revealed.feature == state.feature,
+                           !isMonitor || !state.monitorTabIsSettings {
+                            ActivityIndicator(revealed: revealed)
+                                .id(revealed)
+                        }
+                        operation
+                            .id(isMonitor ? (state.monitorTabIsSettings ? "monitor-settings" : state.metric.rawValue) : (isDynamicIsland ? "notch-\(state.notchTab)" : (state.featureSettingsMode ? "\(state.feature.rawValue)-settings" : state.feature.rawValue)))
+                    })
+                    .onChange(of: state.revealedActivity, initial: true) { _, revealed in
+                        if let revealed { proxy.scrollTo(revealed, anchor: .top) }
+                    }
+                    .onChange(of: state.revealSpeedTest, initial: true) { _, reveal in
+                        guard reveal, state.feature == .monitorNetwork, !state.monitorTabIsSettings else { return }
+                        proxy.scrollTo(ActivityCenter.Action.speedTest, anchor: .bottom)
+                        state.revealSpeedTest = false
+                    }
+            }
+            .frame(width: FeatureWorkspaceMetrics.width - FeatureWorkspaceMetrics.sidebarWidth)
+            .frame(maxHeight: .infinity, alignment: .topLeading)
+            .fixedSize(horizontal: true, vertical: false)
+            .clipped()
+            .environment(\.featureWorkspacePresentation, true)
         } else {
             Spacer()
         }
@@ -626,7 +648,15 @@ struct FeatureWorkspaceView: View {
                 if state.featureSettingsMode {
                     AppUpdatesSettings(embedded: true)
                 } else {
-                    scroll { AppUpdatesListView().onAppear { AppUpdatesService.shared.checkIfNeeded() } }
+                    scroll {
+                        AppUpdatesListView().onAppear {
+                            if state.resumingUpdates {
+                                state.resumingUpdates = false
+                            } else {
+                                AppUpdatesService.shared.checkIfNeeded()
+                            }
+                        }
+                    }
                 }
             case .screenshot:
                 if state.featureSettingsMode {

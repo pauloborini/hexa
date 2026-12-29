@@ -154,7 +154,8 @@ enum AppUpdateFeedSupport {
             source: .onlineCatalog, name: app.name,
             installedVersion: sameDisplay ? "\(app.version) (\(installed))" : app.version,
             latestVersion: sameDisplay ? "\(display) (\(latest.version))" : display,
-            token: nil, bundlePath: app.path, storePage: nil, bundleID: app.bundleID)
+            token: nil, bundlePath: app.path, storePage: nil, bundleID: app.bundleID,
+            targetBuild: format == .appcast && !byMarketing ? latest.version : nil)
     }
 
     static func findings(loadResult: LoadResult, format: Format,
@@ -169,6 +170,11 @@ enum AppUpdateFeedSupport {
         case let .data(data):
             guard let releases = releases(data: data, format: format) else {
                 return Findings(uncheckedPaths: Set(apps.map(\.path)), complete: false)
+            }
+            guard releases.contains(where: { release in
+                release.hasDownload && stableVersion(release.displayVersion) && stableVersion(release.version)
+            }) else {
+                return Findings(catalogFallbackPaths: Set(apps.map(\.path)))
             }
             var findings = Findings()
             for app in apps {

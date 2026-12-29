@@ -22,6 +22,8 @@ struct HomebrewPackage: Identifiable, Hashable {
     /// Installed formulae this package needs, as brew names them: the runtime
     /// closure for a formula, the declared formulae for a cask.
     var requires: [String] = []
+    var caskAppPaths: [String] = []
+    var caskAppNames: [String] = []
 
     var id: String { "\(kind.rawValue):\(name)" }
     var hasUpdateAvailable: Bool { update != nil }
@@ -100,7 +102,9 @@ enum HomebrewOwnershipSupport {
     private static func package(from record: HomebrewCaskRecord) -> HomebrewPackage {
         HomebrewPackage(kind: .cask,
                         name: record.token,
-                        displayName: record.displayName)
+                        displayName: record.displayName,
+                        caskAppPaths: record.appPaths,
+                        caskAppNames: record.appFileNames)
     }
 }
 
@@ -546,13 +550,18 @@ enum HomebrewParser {
     /// Installed casks with the app bundles they install, so a package token
     /// can be traced back to the app on disk.
     static func parseInstalledCaskRecords(_ output: String) -> [HomebrewCaskRecord] {
+        installedCaskRecordsIfValid(output) ?? []
+    }
+
+    static func installedCaskRecordsIfValid(_ output: String) -> [HomebrewCaskRecord]? {
         for json in [output] + balancedJSONObjects(in: output) {
             let data = Data(json.utf8)
             guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let casks = root["casks"] as? [[String: Any]] else { continue }
-            return casks.compactMap(parseCaskRecord)
+            let records = casks.compactMap(parseCaskRecord)
+            return records.count == casks.count ? records : nil
         }
-        return []
+        return nil
     }
 
     private static func parseCaskRecord(_ item: [String: Any]) -> HomebrewCaskRecord? {
@@ -567,28 +576,29 @@ enum HomebrewParser {
                   let apps = entry["app"] as? [Any] else { continue }
             // A package can rename the bundle it installs. Prefer that target
             // name, then keep the source name as a fallback for older output.
-            var targets: [String] = []
+            var destinations: [String] = []
             var sources: [String] = []
-            if let target = entry["target"] as? String { targets.append(target) }
+            var renames = [entry["target"] as? String].compactMap { $0 }
             for app in apps {
                 if let source = app as? String {
                     sources.append(source)
-                } else if let mapping = app as? [String: Any],
-                          let target = mapping["target"] as? String {
-                    targets.append(target)
+                } else if let mapping = app as? [String: Any] {
+                    if let target = mapping["target"] as? String {
+                        if mapping["source"] is String { destinations.append(target) }
+                        else { renames.append(target) }
+                    } else if let source = mapping["source"] as? String {
+                        sources.append(source)
+                    }
                 }
             }
-            for candidate in targets.isEmpty ? sources : targets {
-                let fileName = URL(fileURLWithPath: candidate).lastPathComponent
-                if fileName.hasSuffix(".app"), !appFileNames.contains(fileName) {
-                    appFileNames.append(fileName)
-                }
-            }
-            for candidate in targets + sources where candidate.hasPrefix("/") {
-                let path = URL(fileURLWithPath: candidate).standardizedFileURL.path
-                if path.hasSuffix(".app"), !appPaths.contains(path) {
-                    appPaths.append(path)
-                }
+            destinations += renames
+            if renames.isEmpty || sources.count > 1 { destinations += sources }
+            for candidate in destinations {
+                let url = URL(fileURLWithPath: candidate).standardizedFileURL
+                let fileName = url.lastPathComponent
+                guard fileName.hasSuffix(".app") else { continue }
+                if !appFileNames.contains(fileName) { appFileNames.append(fileName) }
+                if candidate.hasPrefix("/"), !appPaths.contains(url.path) { appPaths.append(url.path) }
             }
         }
         return HomebrewCaskRecord(token: token,
@@ -598,37 +608,64 @@ enum HomebrewParser {
                                   appPaths: appPaths)
     }
 
-    static func parseOutdatedJSON(_ data: Data) throws -> [String: HomebrewPackageUpdate] {
+    struct OutdatedReport {
+        let updates: [String: HomebrewPackageUpdate]
+        let complete: Bool
+    }
+
+    private static func outdatedReport(data: Data, kind: HomebrewPackageKind?) throws -> OutdatedReport {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return [:]
+            throw CocoaError(.propertyListReadCorrupt)
         }
-        let formulae = (root["formulae"] as? [[String: Any]] ?? [])
-            .compactMap { parseOutdatedItem($0, kind: .formula) }
-        let casks = (root["casks"] as? [[String: Any]] ?? [])
-            .compactMap { parseOutdatedItem($0, kind: .cask) }
-        return Dictionary(uniqueKeysWithValues: (formulae + casks).map { ($0.id, $0) })
+        let formulae = root["formulae"] as? [[String: Any]]
+        let casks = root["casks"] as? [[String: Any]]
+        guard (kind != .cask && formulae != nil) || (kind != .formula && casks != nil) else {
+            throw CocoaError(.propertyListReadCorrupt)
+        }
+        let formulaRows = kind == .cask ? [] : (formulae ?? [])
+        let caskRows = kind == .formula ? [] : (casks ?? [])
+        // Count identities before validating versions: a malformed duplicate
+        // must still disqualify the other row bearing the same token.
+        var unique: [String: HomebrewPackageUpdate] = [:]
+        for (rowKind, rows) in [(HomebrewPackageKind.formula, formulaRows), (HomebrewPackageKind.cask, caskRows)] {
+            let grouped = Dictionary(grouping: rows) { row in
+                let name = row["name"] as? String
+                let token = row["token"] as? String
+                return rowKind == .cask ? (token ?? name) : (name ?? token)
+            }
+            for (name, matches) in grouped {
+                guard let name, matches.count == 1, let row = matches.first,
+                      let update = parseOutdatedItem(row, name: name, kind: rowKind) else { continue }
+                unique[update.id] = update
+            }
+        }
+        return OutdatedReport(updates: unique, complete: unique.count == formulaRows.count + caskRows.count)
+    }
+
+    static func parseOutdatedJSON(_ data: Data) throws -> [String: HomebrewPackageUpdate] {
+        try outdatedReport(data: data, kind: nil).updates
     }
 
     static func parseOutdatedCommandOutput(_ output: String) throws -> [String: HomebrewPackageUpdate] {
-        let data = Data(output.utf8)
+        try outdatedReport(output, kind: nil).updates
+    }
+
+    static func outdatedReport(_ output: String, kind: HomebrewPackageKind?) throws -> OutdatedReport {
         do {
-            return try parseOutdatedJSON(data)
+            return try outdatedReport(data: Data(output.utf8), kind: kind)
         } catch {
             for json in balancedJSONObjects(in: output) {
-                let jsonData = Data(json.utf8)
-                guard isOutdatedJSONObject(jsonData) else { continue }
-                if let updates = try? parseOutdatedJSON(jsonData) {
-                    return updates
-                }
+                let data = Data(json.utf8)
+                guard isOutdatedJSONObject(data) else { continue }
+                if let report = try? outdatedReport(data: data, kind: kind) { return report }
             }
             throw error
         }
     }
 
-    private static func parseOutdatedItem(_ item: [String: Any],
+    private static func parseOutdatedItem(_ item: [String: Any], name: String,
                                           kind: HomebrewPackageKind) -> HomebrewPackageUpdate? {
-        guard let name = (item["name"] as? String) ?? (item["token"] as? String),
-              HomebrewCommandBuilder.isValidToken(name),
+        guard HomebrewCommandBuilder.isValidToken(name),
               let currentVersion = item["current_version"] as? String,
               !currentVersion.isEmpty else { return nil }
         let installedVersions = (item["installed_versions"] as? [String]) ?? []

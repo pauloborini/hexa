@@ -780,6 +780,8 @@ struct QuickControlPanel: View {
         let strings = FeatureStrings.maintenanceTasks(l10n.language)
         switch status {
         case .idle: return ""
+        case .queued: return strings.statusQueued
+        case .unmeasured: return strings.measurementUnavailable
         case .running: return l10n.s.mediaRunning
         case .success: return strings.statusSuccess
         case .failure: return strings.statusFailed
@@ -810,7 +812,11 @@ struct QuickControlPanel: View {
                         .font(.hexa(.body))
                         .foregroundStyle(HexaTheme.statusDanger)
                         .frame(width: 18)
-                case .idle, .cancelled, .nothingFreed:
+                case .queued:
+                    HexaIcons.image("hourglass", size: 13)
+                        .foregroundStyle(HexaTheme.fgSecondary)
+                        .frame(width: 18)
+                case .idle, .cancelled, .nothingFreed, .unmeasured:
                     HexaIcons.image(id.symbolName, size: 13)
                         .font(.hexa(.body))
                         .foregroundStyle(HexaTheme.fgSecondary)

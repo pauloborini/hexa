@@ -26,14 +26,14 @@ struct MaintenanceTasksView: View {
         .padding(.horizontal, HexaTheme.Spacing.xxl)
         .onAppear {
             service.refreshHistory()
-            service.refreshLocalSnapshots()
+            if service.lastAnalysis == nil, service.localSnapshotCount == nil { service.refreshLocalSnapshots() }
         }
         .alert(strings.confirmRunTitle,
                isPresented: Binding(get: { pendingRun != nil },
                                     set: { if !$0 { pendingRun = nil } }),
                presenting: pendingRun) { run in
             Button(l10n.s.uninstallerCancel, role: .cancel) {}
-            Button(strings.executeButton, role: .destructive) {
+            Button(strings.executeButton, role: run.tasks.contains(where: \.isDestructive) ? .destructive : nil) {
                 if run.batch {
                     service.runSelected(confirmedTasks: run.tasks)
                 } else if let id = run.tasks.first {
@@ -41,15 +41,19 @@ struct MaintenanceTasksView: View {
                 }
             }
         } message: { run in
-            Text(run.tasks.compactMap { id in
-                taskEffect(for: id).map { taskTitle(for: id) + ": " + $0 }
-            }.joined(separator: "\n\n"))
+            let lines = run.tasks.map { id in
+                let title = taskTitle(for: id)
+                return taskEffect(for: id).map { title + ": " + $0 } ?? title
+            }
+            let tip = run.tasks.count > 1 && run.tasks.contains(where: \.requiresAdmin)
+                ? [strings.batchCancellation] : []
+            Text((lines + tip).joined(separator: "\n\n"))
         }
     }
 
-    /// Roda direto o que não apaga dados; o resto passa pela confirmação.
+    /// Lotes com senha explicitam quais tarefas continuam após cancelar uma autorização.
     private func request(_ tasks: [MaintenanceTaskID], batch: Bool) {
-        if tasks.contains(where: \.isDestructive) {
+        if tasks.contains(where: \.isDestructive) || (tasks.count > 1 && tasks.contains(where: \.requiresAdmin)) {
             pendingRun = PendingRun(tasks: tasks, batch: batch)
         } else if batch {
             service.runSelected(confirmedTasks: tasks)
@@ -74,12 +78,14 @@ struct MaintenanceTasksView: View {
             }
             .buttonStyle(HexaActionButtonStyle())
             .controlSize(.small)
-            .disabled(service.isRunning)
+            .disabled(service.isRunning || service.isReadingLocalSnapshots)
         }
     }
 
     private var lastAnalysisLine: String {
+        if service.isReadingLocalSnapshots { return l10n.s.loadingMessage }
         guard let last = service.lastAnalysis else { return strings.neverAnalyzed }
+        guard service.localSnapshotCount != nil else { return strings.measurementUnavailable }
         return String(format: strings.lastAnalysisFormat, relativeDateString(for: last))
     }
 
@@ -89,6 +95,12 @@ struct MaintenanceTasksView: View {
         formatter.unitsStyle = .full
         formatter.dateTimeStyle = .named
         return formatter.localizedString(for: date, relativeTo: Date())
+    }
+
+    private var snapshotDetail: String? {
+        if service.isReadingLocalSnapshots { return nil }
+        guard let count = service.localSnapshotCount else { return strings.measurementUnavailable }
+        return count == 0 ? strings.noLocalSnapshots : String(format: strings.localSnapshotsFormat, count)
     }
 
     private var tasksList: some View {
@@ -126,13 +138,13 @@ struct MaintenanceTasksView: View {
                     if item.id == .freePurgeable {
                         // O efeito fica visível também depois de medir o espaço.
                         HStack(spacing: HexaTheme.Spacing.xs) {
-                            if item.detail == nil, service.isReadingLocalSnapshots {
+                            if service.isReadingLocalSnapshots {
                                 ProgressView()
                                     .controlSize(.small)
                                     .tint(HexaTheme.fgSecondary)
                                     .accessibilityLabel(l10n.s.loadingMessage)
                             }
-                            Text([item.detail, taskDescription(for: item.id)].compactMap { $0 }.joined(separator: " · "))
+                            Text([snapshotDetail, taskDescription(for: item.id)].compactMap { $0 }.joined(separator: " · "))
                                 .font(.hexa(.label))
                                 .foregroundStyle(HexaTheme.fgSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -211,7 +223,7 @@ struct MaintenanceTasksView: View {
             }
             return item.lastRunOutcome.flatMap { lastRunOutcomeLabel($0, for: item.id) }
         case .cleanupHomebrew:
-            if let freed = item.freedBytes, freed > 0 {
+            if let freed = item.freedBytes {
                 let formatted = ByteCountFormatter.string(fromByteCount: freed, countStyle: .file)
                 return String(format: strings.homebrewFreedFormat, formatted)
             }
@@ -231,7 +243,9 @@ struct MaintenanceTasksView: View {
             return strings.statusCancelled
         case .nothingFreed:
             return strings.statusNothingFreed
-        case .idle, .running:
+        case .unmeasured:
+            return strings.statusSuccess + " · " + strings.measurementUnavailable
+        case .idle, .queued, .running:
             return nil
         }
     }
@@ -239,30 +253,32 @@ struct MaintenanceTasksView: View {
     @ViewBuilder
     private func statusOrActionView(_ item: MaintenanceTaskItem) -> some View {
         switch item.status {
-        case .idle:
-            Button(action: { request([item.id], batch: false) }) {
-                Text(strings.executeButton)
-            }
-            .buttonStyle(HexaActionButtonStyle(variant: .secondary))
-            .controlSize(.small)
-            .disabled(service.isRunning)
-
+        case .queued:
+            HexaStateTag(strings.statusQueued)
         case .running:
             ProgressView()
                 .controlSize(.small)
                 .tint(HexaTheme.fgSecondary)
-
-        case .success:
-            HexaStateTag(taskSuccessLabel(for: item.id), kind: .ok)
-
-        case .failure:
-            HexaStateTag(strings.statusFailed, kind: .danger)
-
-        case .cancelled:
-            HexaStateTag(strings.statusCancelled, kind: .warning)
-
-        case .nothingFreed:
-            HexaStateTag(strings.statusNothingFreed, kind: .warning)
+        case .idle, .success, .failure, .cancelled, .nothingFreed, .unmeasured:
+            VStack(alignment: .trailing, spacing: HexaTheme.Spacing.xs) {
+                if item.status == .failure {
+                    HexaStateTag(strings.statusFailed, kind: .danger)
+                } else if item.status == .cancelled {
+                    HexaStateTag(strings.statusCancelled, kind: .warning)
+                } else if item.status == .success {
+                    HexaStateTag(taskSuccessLabel(for: item.id), kind: .ok)
+                } else if item.status == .nothingFreed {
+                    HexaStateTag(strings.statusNothingFreed, kind: .warning)
+                } else if item.status == .unmeasured {
+                    HexaStateTag(strings.measurementUnavailable, kind: .warning)
+                }
+                Button(action: { request([item.id], batch: false) }) {
+                    Text(strings.executeButton)
+                }
+                .buttonStyle(HexaActionButtonStyle(variant: .secondary))
+                .controlSize(.small)
+                .disabled(service.isRunning)
+            }
         }
     }
 

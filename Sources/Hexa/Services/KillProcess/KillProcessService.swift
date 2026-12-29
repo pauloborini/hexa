@@ -110,9 +110,15 @@ final class KillProcessService: ObservableObject {
     private var lastRefresh: TimeInterval = 0
     private let cacheFreshSeconds: TimeInterval = 3
 
-    private var restartObserver: NSObjectProtocol?
-    private var pendingRestartPID: pid_t?
-    private var pendingRestartURL: URL?
+    private struct PendingRestart {
+        let action: ActivityCenter.Action
+        let pid: pid_t
+        let url: URL
+        let observer: NSObjectProtocol
+        let quit: DispatchWorkItem
+    }
+
+    private var pendingRestart: PendingRestart?
 
     private init() {
         sortBy = SortBy(rawValue: UserDefaults.standard.string(forKey: DefaultsKey.killProcessSortBy) ?? "cpu") ?? .cpu
@@ -468,74 +474,74 @@ final class KillProcessService: ObservableObject {
         !entry.isProtected && entry.bundleURL != nil && entry.startedAt != nil
     }
 
-    /// Terminates the app, waits for the real termination notification (not
-    /// a fixed delay), then relaunches it - the same sequence
-    /// `CommandBarService.restart` uses for its own restart row.
-    ///
-    /// The quit request can sit behind the app's own "save changes?" dialog
-    /// for as long as the user takes, and the user may cancel the quit there.
-    /// Neither is a failure, so the relaunch waits up to `restartWindow` and
-    /// then is quietly forgotten, so a much later quit does not reopen the app.
+    /// A confirmação de saída pertence ao app. Só reabrimos após o encerramento
+    /// efetivo, dentro do prazo e para a solicitação que ainda está vigente.
     func restart(_ entry: KillProcessEntry) {
-        guard !entry.isProtected,
-              let url = entry.bundleURL,
-              let target = Self.target(for: entry) else { return }
-        cancelPendingRestart()
-        pendingRestartPID = entry.pid
-        pendingRestartURL = url
-        restartObserver = NSWorkspace.shared.notificationCenter.addObserver(
+        guard !entry.isProtected, let url = entry.bundleURL,
+              let target = Self.target(for: entry), pendingRestart?.pid != entry.pid else { return }
+        let action = ActivityCenter.Action.restart(UUID())
+        ActivityCenter.shared.start(action, status: .waiting, detail: entry.name)
+        if let previous = pendingRestart {
+            endWait(previous)
+            ActivityCenter.shared.update(previous.action, .cancelled)
+        }
+        let observer = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification,
             object: nil, queue: .main
         ) { [weak self] note in
             guard let terminated = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                  terminated.processIdentifier == self?.pendingRestartPID else { return }
-            self?.completeRestart()
+                  terminated.processIdentifier == target.pid else { return }
+            self?.reopen(action)
         }
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        let quit = DispatchWorkItem { [weak self] in
             let result = Self.attemptDirectKill(target: target, force: false)
-            switch result {
-            case .failed, .needsAdmin, .stale:
-                DispatchQueue.main.async {
-                    self?.cancelPendingRestart()
-                    self?.reportKillFailure()
+            DispatchQueue.main.async {
+                guard let self, let pending = self.pendingRestart, pending.action == action else { return }
+                switch result {
+                case .failed, .needsAdmin, .stale:
+                    self.endWait(pending)
+                    ActivityCenter.shared.update(action, .failed)
+                    self.reportKillFailure()
+                case .alreadyGone:
+                    self.reopen(action)
+                case .killed, .quitRequested:
+                    break
                 }
-            case .alreadyGone:
-                DispatchQueue.main.async {
-                    self?.completeRestart()
-                }
-            case .killed, .quitRequested:
-                break
             }
         }
+        pendingRestart = PendingRestart(action: action, pid: target.pid, url: url, observer: observer, quit: quit)
+        DispatchQueue.global(qos: .userInitiated).async(execute: quit)
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.restartWindow) { [weak self] in
-            guard self?.pendingRestartPID == entry.pid else { return }
-            self?.cancelPendingRestart()
+            guard let self, let pending = self.pendingRestart, pending.action == action else { return }
+            self.endWait(pending)
+            ActivityCenter.shared.update(action, .expired)
         }
     }
 
     private static let restartWindow: TimeInterval = 120
 
-    private func completeRestart() {
-        guard let url = pendingRestartURL else {
-            cancelPendingRestart()
-            return
-        }
-        cancelPendingRestart()
-        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
-            if let error {
-                self?.reportKillFailure(message: error.localizedDescription)
+    private func reopen(_ action: ActivityCenter.Action) {
+        guard let pending = pendingRestart, pending.action == action else { return }
+        endWait(pending)
+        ActivityCenter.shared.update(action, .running)
+        NSWorkspace.shared.openApplication(at: pending.url, configuration: NSWorkspace.OpenConfiguration()) {
+            [weak self] app, error in
+            DispatchQueue.main.async {
+                let failed = error != nil || app == nil
+                ActivityCenter.shared.update(action, failed ? .failed : .completed)
+                if failed { self?.reportKillFailure(message: error?.localizedDescription) }
+                if FeatureWorkspaceState.shared.visible, FeatureWorkspaceState.shared.feature == .killProcess,
+                   FeatureWorkspaceState.shared.systemDestination == nil {
+                    self?.refresh(force: true)
+                }
             }
-            self?.refresh(force: true)
         }
     }
 
-    private func cancelPendingRestart() {
-        if let restartObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(restartObserver)
-        }
-        restartObserver = nil
-        pendingRestartPID = nil
-        pendingRestartURL = nil
+    private func endWait(_ pending: PendingRestart) {
+        pending.quit.cancel()
+        NSWorkspace.shared.notificationCenter.removeObserver(pending.observer)
+        pendingRestart = nil
     }
 
     private func reportKillFailure(message: String? = nil) {

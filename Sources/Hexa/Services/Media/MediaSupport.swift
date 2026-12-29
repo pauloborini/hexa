@@ -841,17 +841,50 @@ enum MediaSupport {
         try? fileManager.removeItem(at: stagedURL.deletingLastPathComponent())
     }
 
-    static func installStagedOutput(_ stagedURL: URL, at outputURL: URL,
-                                    replacingExisting: Bool = true) throws {
-        let result: Int32 = stagedURL.withUnsafeFileSystemRepresentation { stagedPath in
-            outputURL.withUnsafeFileSystemRepresentation { outputPath in
-                guard let stagedPath, let outputPath else { return Int32(-1) }
-                return replacingExisting ? rename(stagedPath, outputPath)
-                    : renamex_np(stagedPath, outputPath, UInt32(RENAME_EXCL))
-            }
+    /// O aceite do painel de salvar vale para o arquivo que estava no destino.
+    struct ConfirmedOutput {
+        let url: URL
+        private let identifier: AnyHashable
+
+        init?(_ url: URL) {
+            guard let identifier = Self.identifier(at: url) else { return nil }
+            self.url = url
+            self.identifier = identifier
         }
-        guard result == 0 else {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+
+        func matches(_ destination: URL) -> Bool {
+            url == destination && Self.identifier(at: destination) == identifier
+        }
+
+        private static func identifier(at url: URL) -> AnyHashable? {
+            let fresh = URL(fileURLWithPath: url.path)
+            guard let values = try? fresh.resourceValues(forKeys: [.isRegularFileKey, .fileResourceIdentifierKey]),
+                  values.isRegularFile == true else { return nil }
+            return values.fileResourceIdentifier as? AnyHashable
+        }
+    }
+
+    /// O nome automático só é garantido pelo rename exclusivo. Em caso de
+    /// colisão, reutilize a saída pronta e informe o caminho que foi gravado.
+    static func installStagedOutput(_ stagedURL: URL, at outputURL: URL,
+                                    replacingExisting: Bool, retryCollision: Bool) throws -> URL {
+        var destination = outputURL
+        var reserved = Set<String>()
+        while true {
+            let result: Int32 = stagedURL.withUnsafeFileSystemRepresentation { stagedPath in
+                destination.withUnsafeFileSystemRepresentation { outputPath in
+                    guard let stagedPath, let outputPath else { return Int32(-1) }
+                    return replacingExisting ? rename(stagedPath, outputPath)
+                        : renamex_np(stagedPath, outputPath, UInt32(RENAME_EXCL))
+                }
+            }
+            if result == 0 { return destination }
+            let code = errno
+            guard code == EEXIST, retryCollision, !replacingExisting, reserved.count < 32 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+            }
+            reserved.insert(destination.standardizedFileURL.path)
+            destination = uniqueOutputURL(candidate: outputURL, reservedPaths: reserved)
         }
     }
 

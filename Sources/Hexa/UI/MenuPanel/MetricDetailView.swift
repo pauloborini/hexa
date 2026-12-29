@@ -201,7 +201,6 @@ struct MetricDetailView: View {
         }
         .onReceive(monitor.$snapshot) { _ in refreshProcessRows(force: false) }
         .onDisappear {
-            SpeedTest.shared.cancel(owner: networkDemandID)
             refreshSerial &+= 1
             processRows = []
             processRowsLoading = false
@@ -277,9 +276,12 @@ struct MetricDetailView: View {
                     Text(l10n.s.speedTestTesting)
                         .font(.hexa(.label))
                         .foregroundStyle(HexaTheme.fgSecondary)
+                    Button(l10n.s.uninstallerCancel) { speed.cancel() }
+                        .buttonStyle(HexaActionButtonStyle())
+                        .controlSize(.small)
                 } else {
                     Button {
-                        speed.start(owner: networkDemandID)
+                        speed.start()
                     } label: {
                         Label(speed.downloadMbps == nil ? l10n.s.speedTestRun : l10n.s.speedTestAgain,
                               hexaIcon: "gauge.with.dots.needle.67percent")
@@ -290,7 +292,7 @@ struct MetricDetailView: View {
                 }
                 Spacer()
                 if let down = speed.downloadMbps, let up = speed.uploadMbps {
-                    Text("↓\(mbps(down)) ↑\(mbps(up)) Mbps")
+                    Text("↓\(SpeedTest.mbps(down)) ↑\(SpeedTest.mbps(up)) Mbps")
                         .font(.hexa(.data))
                 }
             }
@@ -654,11 +656,6 @@ struct MetricDetailView: View {
         guard let flow = power?.batteryWatts else { return "-" }
         let label = flow >= 0 ? l10n.s.powerCharging : l10n.s.powerOnBattery
         return "\(MetricFormat.watts(abs(flow))) · \(label)"
-    }
-
-    private func mbps(_ value: Double) -> String {
-        value >= 100 ? String(format: "%.0f", locale: MetricFormat.locale, value)
-                     : String(format: "%.1f", locale: MetricFormat.locale, value)
     }
 
     private static let memoryFormatter: ByteCountFormatter = {

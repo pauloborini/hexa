@@ -14,11 +14,11 @@ struct NotchMediaSession: Identifiable {
 
 final class NotchFileToolsService: ObservableObject {
     static let shared = NotchFileToolsService()
-    let media = MediaService(replacesExistingOutputs: false)
+    let media = MediaService(replacesExistingOutputs: false, activity: .islandMedia)
     @Published private(set) var mediaSession: NotchMediaSession?
     @Published private(set) var mediaPresented = false
     @Published private(set) var mediaContentHeight: CGFloat?
-    private(set) var mediaSelection = MediaWorkspaceSelection()
+    var mediaSelection: MediaWorkspaceSelection { media.workspace }
 
     private init() {}
 
@@ -27,7 +27,7 @@ final class NotchFileToolsService: ObservableObject {
     }
 
     var canAcceptMediaDrop: Bool {
-        if case .running = media.state { return false }
+        if media.isRunning { return false }
         return offersMediaDrop
     }
 
@@ -58,6 +58,20 @@ final class NotchFileToolsService: ObservableObject {
         mediaPresented = true
     }
 
+    /// A retomada aponta para a sessão da ilha, mesmo com outra ferramenta aberta na janela.
+    func resumeMedia() -> Bool {
+        guard offersMediaDrop, mediaSession != nil else { return false }
+        let island = NotchService.shared
+        guard island.captureControls == nil, !island.choosingFileDropDestination,
+              !island.fullscreenCompact else { return false }
+        mediaSelection.revealResult = true
+        showMedia()
+        island.open(.files)
+        return island.expanded && island.selected == .files && island.selectedMetric == nil
+            && !island.showingAppPanel && !island.showingSections
+            && island.captureControls == nil && !island.choosingFileDropDestination && !island.fullscreenCompact
+    }
+
     func hideMedia() {
         mediaPresented = false
     }
@@ -72,8 +86,9 @@ final class NotchFileToolsService: ObservableObject {
     /// A real stop, including application termination.
     func stop() {
         media.cancel(immediately: true)
-        mediaSelection.durationLoading.cancel()
-        mediaSelection = MediaWorkspaceSelection()
+        ActivityCenter.shared.update(.islandMedia, .cancelled)
+        ActivityCenter.shared.dismiss(.islandMedia)
+        media.resetWorkspace()
         mediaSession = nil
         mediaPresented = false
         mediaContentHeight = nil
@@ -81,7 +96,7 @@ final class NotchFileToolsService: ObservableObject {
 
     @discardableResult
     func openMedia(_ tool: MediaTool, inputs: [URL]) -> Bool {
-        guard NotchSupport.showsFiles(), AppFeature.mediaTools.isAvailable,
+        guard canAcceptMediaDrop,
               NotchFileToolsSupport.accepts(inputs, for: tool) else { return false }
         closeMedia()
         mediaSession = NotchMediaSession(inputs: inputs, tool: tool)
@@ -90,9 +105,12 @@ final class NotchFileToolsService: ObservableObject {
     }
 
     func closeMedia() {
+        if media.isRunning {
+            hideMedia()
+            return
+        }
         media.reset()
-        mediaSelection.durationLoading.cancel()
-        mediaSelection = MediaWorkspaceSelection()
+        media.resetWorkspace()
         mediaSession = nil
         mediaPresented = false
         mediaContentHeight = nil

@@ -38,7 +38,7 @@ enum MediaVideoTargetEncoder {
                        targetBytes: Int64,
                        destination: URL,
                        isCancelled: () -> Bool,
-                       progress: (Double) -> Void) throws -> Int64 {
+                       progress: (Int, Double) -> Void) throws -> Int64 {
         var scale = 1.0
         for pass in 0..<maximumPasses {
             guard let plan = MediaSupport.videoSizePlan(targetBytes: targetBytes,
@@ -54,7 +54,7 @@ enum MediaVideoTargetEncoder {
                         plan: plan,
                         destination: destination,
                         isCancelled: isCancelled,
-                        progress: progress)
+                        progress: { progress(pass + 1, $0) })
 
             let bytes = fileSize(destination)
             if bytes <= targetBytes { return bytes }

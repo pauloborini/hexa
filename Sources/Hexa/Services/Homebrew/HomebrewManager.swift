@@ -25,10 +25,12 @@ final class HomebrewManager: ObservableObject {
     @Published private(set) var untrustedTap: String?
     @Published private(set) var isTrustingTap = false
     private var untrustedTapRetry: (() -> Void)?
+    private var trustRequest: UUID?
 
     /// Serializes every brew command, reads and mutations; never enter it synchronously from the lane itself.
     static let lane = DispatchQueue(label: "com.hexa.homebrew", qos: .userInitiated)
     private let workQueue = HomebrewManager.lane
+    private let launchLock = NSLock()
     private var activeGroup: HomebrewProcessGroup?
     private var cancelRequested = false
     private var installedCaskRecords: [HomebrewCaskRecord] = []
@@ -37,7 +39,11 @@ final class HomebrewManager: ObservableObject {
     private var completedOperationCleanup: DispatchWorkItem?
 
     var isBusy: Bool {
-        isLoadingInstalled || operation != nil
+        isLoadingInstalled || operation != nil || awaitingDecision || isTrustingTap
+    }
+
+    var awaitingDecision: Bool {
+        operationStatus?.result == .needsTerminal || (operationStatus?.result == .failed && untrustedTap != nil)
     }
 
     private init() {
@@ -58,14 +64,14 @@ final class HomebrewManager: ObservableObject {
         self.brewPath = brewPath
         isLoadingInstalled = true
         if clearingError { errorMessage = nil }
-        clearUntrustedTap()
+        if !awaitingDecision { clearUntrustedTap() }
         let command = HomebrewCommandBuilder.installed(brewPath: brewPath)
         run(command) { [weak self] status, output in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.isLoadingInstalled = false
                 guard status == 0 else {
-                    if let tap = HomebrewCommandBuilder.untrustedTapName(fromOutput: output) {
+                    if !self.awaitingDecision, let tap = HomebrewCommandBuilder.untrustedTapName(fromOutput: output) {
                         self.presentUntrustedTap(tap) { [weak self] in self?.refreshInstalled() }
                     } else {
                         self.errorMessage = output.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -78,16 +84,16 @@ final class HomebrewManager: ObservableObject {
         }
     }
 
-    func uninstall(_ package: HomebrewPackage) {
-        perform(.uninstall, package: package)
+    func uninstall(_ package: HomebrewPackage, canRetry: @escaping () -> Bool) {
+        perform(.uninstall, package: package, canRetry: canRetry)
     }
 
     /// Removes several casks in one brew invocation when a batch uninstall
     /// selects more than one package-managed app. The single operation lane
     /// still guarantees that no two brew commands run together.
-    func uninstallCasks(_ packages: [HomebrewPackage]) {
+    func uninstallCasks(_ packages: [HomebrewPackage], canRetry: @escaping () -> Bool) {
         guard let first = packages.first else { return }
-        perform(.uninstall, package: first, packages: packages)
+        perform(.uninstall, package: first, packages: packages, canRetry: canRetry)
     }
 
     /// Looks up whether Homebrew owns this exact app bundle. The cached
@@ -158,19 +164,40 @@ final class HomebrewManager: ObservableObject {
 
     func cancelOperation() {
         guard operation != nil else { return }
-        cancelRequested = true
-        activeGroup?.terminateGroup()
+        let group = launchLock.withLock {
+            cancelRequested = true
+            return activeGroup
+        }
+        group?.terminateGroup()
         appendLog("\nCancelled.\n")
     }
 
     func clearLog() {
+        log = ""
+        guard operation == nil, !awaitingDecision else { return }
         completedOperationCleanup?.cancel()
         completedOperationCleanup = nil
-        log = ""
         terminalFallbackCommand = nil
-        if operation == nil {
-            operationStatus = nil
-        }
+        operationStatus = nil
+    }
+
+    /// Desistir da continuação não interrompe um comando já aberto no Terminal.
+    func abandonDecision() {
+        guard operation == nil, awaitingDecision, var status = operationStatus else { return }
+        trustRequest = nil
+        untrustedTap = nil
+        untrustedTapRetry = nil
+        terminalFallbackCommand = nil
+        status.result = .cancelled
+        operationStatus = status
+        let action: ActivityCenter.Action = status.action == .uninstall ? .uninstall : .upgrade
+        ActivityCenter.shared.update(action, .cancelled)
+    }
+
+    func finishTerminalHandoff(_ action: HomebrewOperation.Action) {
+        guard operationStatus?.action == action, operationStatus?.result == .needsTerminal else { return }
+        terminalFallbackCommand = nil
+        operationStatus = nil
     }
 
     func openTerminalFallback() {
@@ -178,8 +205,16 @@ final class HomebrewManager: ObservableObject {
         openTerminal(command: command)
     }
 
-    @discardableResult
-    private func openTerminal(command: String) -> Bool {
+    func openUpgradeTerminal(completion: @escaping (Bool) -> Void) {
+        guard operationStatus?.action == .upgradeAll, let command = terminalFallbackCommand else {
+            completion(false)
+            return
+        }
+        errorMessage = nil
+        openTerminal(command: command, completion: completion)
+    }
+
+    private func openTerminal(command: String, completion: ((Bool) -> Void)? = nil) {
         let source = """
         tell application "Terminal"
             activate
@@ -191,24 +226,34 @@ final class HomebrewManager: ObservableObject {
         // instead of a fragile osascript subprocess. Same permission as before.
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = AppleScriptRunner.run(source)
-            if !result.ok {
-                DispatchQueue.main.async {
-                    self?.errorMessage = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
+            DispatchQueue.main.async {
+                if !result.ok {
+                    let message = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let strings = L10n.shared.s
+                    self?.errorMessage = message.isEmpty
+                        ? String(format: strings.homebrewOperationFailedFormat, strings.homebrewOpenTerminal)
+                        : message
                 }
+                completion?(result.ok)
             }
         }
-        return true
     }
 
     private func perform(_ action: HomebrewOperation.Action,
                          package: HomebrewPackage?,
                          packages requestedPackages: [HomebrewPackage]? = nil,
-                         command commandOverride: HomebrewCommand? = nil) {
-        guard operation == nil else { return }
+                         command commandOverride: HomebrewCommand? = nil,
+                         canRetry: @escaping () -> Bool = { true }) {
+        guard operation == nil, !isTrustingTap, operationStatus?.result != .needsTerminal else { return }
         guard let brewPath = brewPath ?? detectBrewPath() else { return }
         let packages = requestedPackages ?? package.map { [$0] } ?? []
         guard let command = commandOverride
                 ?? standardCommand(for: action, package: package, packages: packages, brewPath: brewPath) else { return }
+        clearUntrustedTap()
+        let activity: ActivityCenter.Action = action == .uninstall ? .uninstall : .upgrade
+        ActivityCenter.shared.start(activity, status: .queued) { [weak self] in
+            self?.cancelOperation()
+        }
         operation = HomebrewOperation(action: action, packages: packages)
         operationStatus = HomebrewOperationStatus(action: action,
                                                   packages: packages,
@@ -220,8 +265,7 @@ final class HomebrewManager: ObservableObject {
                                                   lastActivity: nil)
         terminalFallbackCommand = nil
         errorMessage = nil
-        clearUntrustedTap()
-        cancelRequested = false
+        launchLock.withLock { cancelRequested = false }
         completedOperationCleanup?.cancel()
         completedOperationCleanup = nil
         log = ""
@@ -232,18 +276,21 @@ final class HomebrewManager: ObservableObject {
                      }) { [weak self] status, output in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.activeGroup = nil
+                let cancelled = self.launchLock.withLock {
+                    self.activeGroup = nil
+                    return self.cancelRequested
+                }
                 self.operation = nil
-                if status == 0 {
-                    self.markOperationComplete(result: .succeeded,
-                                               phase: .refreshing,
-                                               activity: nil)
-                    self.refreshInstalled()
-                } else if self.cancelRequested {
+                if cancelled {
                     self.markOperationComplete(result: .cancelled,
                                                phase: self.operationStatus?.phase ?? .finalizing,
                                                activity: nil)
                     self.refreshInstalled(clearingError: false)
+                } else if status == 0 {
+                    self.markOperationComplete(result: .succeeded,
+                                               phase: .refreshing,
+                                               activity: nil)
+                    self.refreshInstalled()
                 } else if HomebrewCommandBuilder.needsTerminalFallback(output: output) {
                     self.terminalFallbackCommand = HomebrewCommandBuilder.shellCommand(command)
                     self.markOperationComplete(result: .needsTerminal,
@@ -256,7 +303,12 @@ final class HomebrewManager: ObservableObject {
                     // The retry repeats the exact command, so a cask selection
                     // never widens into a plain `brew upgrade`.
                     self.presentUntrustedTap(tap) { [weak self] in
-                        self?.perform(action, package: package, packages: packages, command: commandOverride)
+                        guard canRetry() else {
+                            self?.abandonDecision()
+                            return
+                        }
+                        self?.perform(action, package: package, packages: packages,
+                                      command: commandOverride, canRetry: canRetry)
                     }
                     self.markOperationComplete(result: .failed,
                                                phase: self.operationStatus?.phase ?? .finalizing,
@@ -276,7 +328,6 @@ final class HomebrewManager: ObservableObject {
                     // versions from before a run that moved most of them.
                     self.refreshInstalled(clearingError: false)
                 }
-                self.cancelRequested = false
             }
         }
     }
@@ -340,7 +391,23 @@ final class HomebrewManager: ObservableObject {
         if let activity, !activity.isEmpty {
             status.lastActivity = activity
         }
+        let activity: ActivityCenter.Action = status.action == .uninstall ? .uninstall : .upgrade
+        ActivityCenter.shared.setCancellation(activity)
+        switch result {
+        case .succeeded:
+            if activity == .upgrade { ActivityCenter.shared.update(activity, .completed) }
+        case .cancelled:
+            if activity == .upgrade { ActivityCenter.shared.update(activity, .cancelled) }
+        case .failed:
+            if untrustedTap != nil { ActivityCenter.shared.update(activity, .waiting) }
+            else if activity == .upgrade { ActivityCenter.shared.update(activity, .failed) }
+        case .needsTerminal: ActivityCenter.shared.update(activity, .waiting)
+        case .running: break
+        }
         operationStatus = status
+        if activity == .upgrade, awaitingDecision {
+            ActivityCenter.shared.setCancellation(activity) { [weak self] in self?.abandonDecision() }
+        }
         scheduleCompletedOperationCleanup(result: result,
                                           targetID: status.targetID,
                                           finishedAt: status.finishedAt)
@@ -391,16 +458,20 @@ final class HomebrewManager: ObservableObject {
               HomebrewCommandBuilder.isValidToken(tap),
               let brewPath = brewPath ?? detectBrewPath() else { return }
         isTrustingTap = true
+        let request = UUID()
+        trustRequest = request
         let retry = untrustedTapRetry
         run(HomebrewCommandBuilder.trustTap(brewPath: brewPath, tap: tap)) { [weak self] status, output in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.isTrustingTap = false
+                guard self.trustRequest == request, self.untrustedTap == tap else { return }
+                self.trustRequest = nil
                 guard status == 0 else {
                     self.errorMessage = output.trimmingCharacters(in: .whitespacesAndNewlines)
                     return
                 }
-                self.clearUntrustedTap()
+                if self.operationStatus?.result != .failed { self.clearUntrustedTap() }
                 retry?()
             }
         }
@@ -413,6 +484,10 @@ final class HomebrewManager: ObservableObject {
     }
 
     private func clearUntrustedTap() {
+        trustRequest = nil
+        if untrustedTap != nil, let status = operationStatus, status.result == .failed {
+            ActivityCenter.shared.update(status.action == .uninstall ? .uninstall : .upgrade, .cancelled)
+        }
         untrustedTap = nil
         untrustedTapRetry = nil
     }
@@ -503,24 +578,29 @@ final class HomebrewManager: ObservableObject {
     private func runStreaming(_ command: HomebrewCommand,
                               onOutput: @escaping (String) -> Void,
                               completion: @escaping (_ status: Int32, _ output: String) -> Void) {
-        workQueue.async { [weak self] in
+        workQueue.async {
             let group: HomebrewProcessGroup
+            let environment = HomebrewEnvironment.forBrew
             do {
-                group = try HomebrewProcessGroup.start(
-                    command,
-                    environment: HomebrewEnvironment.forBrew,
-                    abortsWhenPartialLine: HomebrewCommandBuilder.isPendingTerminalPrompt
-                ) { chunk in
-                    DispatchQueue.main.async { onOutput(chunk) }
+                group = try self.launchLock.withLock {
+                    guard !self.cancelRequested else { throw CancellationError() }
+                    let started = try HomebrewProcessGroup.start(
+                        command,
+                        environment: environment,
+                        abortsWhenPartialLine: HomebrewCommandBuilder.isPendingTerminalPrompt
+                    ) { chunk in
+                        DispatchQueue.main.async { onOutput(chunk) }
+                    }
+                    self.activeGroup = started
+                    return started
                 }
             } catch {
                 completion(-1, error.localizedDescription)
                 return
             }
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.activeGroup = group
-                if self.cancelRequested { group.terminateGroup() }
+            DispatchQueue.main.async {
+                guard self.operation != nil, let action = self.operation?.action else { return }
+                ActivityCenter.shared.update(action == .uninstall ? .uninstall : .upgrade, .running)
             }
             while !group.waitForExit(timeout: Self.brewSilenceTimeout) {
                 if group.silence >= Self.brewSilenceTimeout {

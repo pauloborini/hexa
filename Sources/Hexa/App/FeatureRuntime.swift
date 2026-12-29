@@ -238,7 +238,9 @@ final class FeatureRuntime: ObservableObject {
         .mediaTools: {
             NotchFileToolsService.shared.syncWithPreferences()
             guard !AppFeature.mediaTools.isAvailable else { return }
-            MediaService.shared.cancel()
+            MediaService.shared.cancel(immediately: true)
+            ActivityCenter.shared.update(.media, .cancelled)
+            ActivityCenter.shared.dismiss(.media)
         },
         .screenshot: {
             ScreenCaptureService.shared.syncWithPreferences()
@@ -293,7 +295,10 @@ final class FeatureRuntime: ObservableObject {
         .monitorCPU: { FeatureRuntime.syncMonitor() },
         .monitorGPU: { FeatureRuntime.syncMonitor() },
         .monitorMemory: { FeatureRuntime.syncMonitor() },
-        .monitorNetwork: { FeatureRuntime.syncMonitor() },
+        .monitorNetwork: {
+            FeatureRuntime.syncMonitor()
+            if !AppFeature.monitorNetwork.isAvailable { SpeedTest.shared.cancel() }
+        },
         .monitorDisk: { FeatureRuntime.syncMonitor() },
         .monitorPower: { FeatureRuntime.syncMonitor() },
         .fanControl: {

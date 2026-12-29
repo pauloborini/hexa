@@ -193,6 +193,9 @@ final class FeatureWorkspaceState: ObservableObject {
     @Published var feature: AppFeature = .mixer
     @Published var systemDestination: WorkspaceSystemDestination? = nil
     @Published var featureSettingsMode = false
+    var resumingUpdates = false
+    @Published var revealSpeedTest = false
+    @Published var revealedActivity: ActivityCenter.Action?
 
     /// The Dynamic Island tab picked in the workspace header, shown while `feature` is `.notch`.
     @Published var notchTab: NotchSettingsTab = .content
@@ -245,7 +248,61 @@ final class FeatureWorkspaceState: ObservableObject {
     /// Último membro aberto de cada módulo da sidebar; a linha do módulo reabre esse membro.
     private(set) var rememberedModuleMember: [SidebarModule: AppFeature] = [:]
 
+    /// O retorno muda somente a apresentação da operação já iniciada.
+    func resumeActivity(_ action: ActivityCenter.Action) {
+        guard action.feature.isAvailable else {
+            selectSystem(.featureHub)
+            SettingsRouter.shared.request(FeatureSettingsDestination(.features), targetFeature: action.feature)
+            return
+        }
+        switch action {
+        case .restart:
+            selectFeature(.killProcess)
+            revealedActivity = action
+            return
+        case .eject:
+            selectMonitorMetric(.disk)
+            monitorTabIsSettings = false
+            revealedActivity = action
+            if let disks = ActivityCenter.shared.entries.first(where: { $0.id == action })?.disks {
+                let mounted = SystemMonitor.shared.snapshot.disk?.devices ?? []
+                let candidates = disks.filter { result in
+                    guard result.state != .ready, let uuid = result.volumeUUID else { return false }
+                    return mounted.contains {
+                        $0.id == result.volumeID && $0.volumeUUID == uuid && $0.ejectBSDName == result.device
+                    }
+                }
+                let failure = candidates.first { disk in
+                    if case .failed = disk.state { return true }
+                    return false
+                }
+                selectedDiskID = (failure ?? candidates.first)?.volumeID
+            }
+            return
+        case .islandMedia:
+            guard NotchFileToolsService.shared.resumeMedia() else { return }
+        case .speedTest:
+            selectMonitorMetric(.network)
+            monitorTabIsSettings = false
+            revealSpeedTest = true
+        case .media:
+            selectFeature(.mediaTools)
+            MediaService.shared.workspace.revealResult = true
+        case .startupChange:
+            StartupManagerService.shared.revealLastAction()
+            selectFeature(.startupManager)
+        default:
+            if action.feature == .cleaner { CleanerView.Navigation.shared.resume(action) }
+            if action.feature == .appUpdates, feature != .appUpdates || featureSettingsMode || systemDestination != nil {
+                resumingUpdates = true
+            }
+            selectFeature(action.feature)
+        }
+        ActivityCenter.shared.dismiss(action)
+    }
+
     func selectFeature(_ feature: AppFeature) {
+        revealedActivity = nil
         self.feature = feature
         self.systemDestination = nil
         self.destination = .feature(feature)
@@ -267,7 +324,7 @@ final class FeatureWorkspaceState: ObservableObject {
         guard let route else { return }
         if let menuBarTab = route.menuBarTab { self.menuBarTab = menuBarTab }
         if let featureHubTab = route.featureHubTab { self.featureHubTab = featureHubTab }
-        if let mediaTool = route.mediaTool { self.mediaTool = mediaTool }
+        if let mediaTool = route.mediaTool, !MediaService.shared.isRunning { self.mediaTool = mediaTool }
         if let notchTab = route.notchTab {
             self.notchTab = notchTab
             notchContentSection = route.notchContentSection
@@ -296,6 +353,7 @@ final class FeatureWorkspaceState: ObservableObject {
     }
 
     func selectSystem(_ system: WorkspaceSystemDestination) {
+        revealedActivity = nil
         self.systemDestination = system
         switch system {
         case .general:

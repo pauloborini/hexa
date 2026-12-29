@@ -110,13 +110,19 @@ enum MediaFailure: Equatable {
 
 enum MediaServiceState: Equatable {
     case idle
-    case running(progress: Double, message: String)
+    case running(progress: Double, attempt: Int? = nil)
     case completed(MediaResult)
     case failed(MediaFailure)
     case cancelled
 }
 
 private final class MediaCancellationToken {
+    let replacement: MediaSupport.ConfirmedOutput?
+
+    init(replacement: MediaSupport.ConfirmedOutput? = nil) {
+        self.replacement = replacement
+    }
+
     private let lock = NSLock()
     private var _isCancelled = false
 
@@ -156,13 +162,17 @@ final class MediaWorkspaceSelection: ObservableObject {
     @Published var inputImageSize: CGSize?
     @Published var outputURL: URL?
     @Published var outputWasChosenManually = false
+    var confirmedOutput: MediaSupport.ConfirmedOutput?
     @Published var tool: MediaTool?
+    @Published var revealResult = false
+    var appliedTool: MediaTool?
     var loadedInitialInputs = false
     var durationLoading = MediaDurationLoading()
 }
 
 final class MediaService: ObservableObject {
-    static let shared = MediaService()
+    static let shared = MediaService(activity: .media)
+    private(set) var workspace = MediaWorkspaceSelection()
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "hexa",
                                     category: "media")
     /// Cap of the preview canvas: covers the on-screen preview at 3x without
@@ -170,6 +180,10 @@ final class MediaService: ObservableObject {
     private static let imagePreviewMaxDimension = 512
 
     @Published private(set) var state: MediaServiceState = .idle
+
+    var isRunning: Bool {
+        lock.withLock { operationID != nil }
+    }
 
     private let queue = DispatchQueue(label: "com.hexa.media", qos: .userInitiated)
     private let lock = NSLock()
@@ -179,14 +193,21 @@ final class MediaService: ObservableObject {
     private var activeProcess: Process?
     private var activeVisionRequest: VNRequest?
 
+    private let activity: ActivityCenter.Action?
     private let replacesExistingOutputs: Bool
 
-    init(replacesExistingOutputs: Bool = true) {
+    init(replacesExistingOutputs: Bool = true, activity: ActivityCenter.Action? = nil) {
+        self.activity = activity
         self.replacesExistingOutputs = replacesExistingOutputs
     }
 
+    func resetWorkspace() {
+        workspace.durationLoading.cancel()
+        workspace = MediaWorkspaceSelection()
+    }
+
     func reset() {
-        cancel()
+        cancel(immediately: true)
         publish(.idle)
     }
 
@@ -236,6 +257,13 @@ final class MediaService: ObservableObject {
             else { activeProcess.terminate() }
         }
         activeVisionRequest?.cancel()
+        // O trabalhador publica o resultado real, inclusive saídas já gravadas.
+        // O encerramento do módulo descarta a sessão imediatamente.
+        if !immediately, operationID != nil {
+            lock.unlock()
+            if let activity { ActivityCenter.shared.setCancellation(activity) }
+            return
+        }
         operationID = nil
         activeProcess = nil
         activeVisionRequest = nil
@@ -243,22 +271,25 @@ final class MediaService: ObservableObject {
         publish(.cancelled)
     }
 
-    func compressVideo(inputURL: URL, outputURL: URL, options: MediaVideoOptions) {
-        run(.videoCompressor) { [weak self] id, token in
+    func compressVideo(inputURL: URL, outputURL: URL, options: MediaVideoOptions,
+                       replacement: MediaSupport.ConfirmedOutput? = nil) {
+        run(.videoCompressor, replacement: replacement) { [weak self] id, token in
             try self?.compressVideoWork(inputURL: inputURL, outputURL: outputURL, options: options,
                                         operationID: id, token: token)
         }
     }
 
-    func makeGIF(inputURL: URL, outputURL: URL, options: MediaGIFOptions) {
-        run(.gifMaker) { [weak self] id, token in
+    func makeGIF(inputURL: URL, outputURL: URL, options: MediaGIFOptions,
+                 replacement: MediaSupport.ConfirmedOutput? = nil) {
+        run(.gifMaker, replacement: replacement) { [weak self] id, token in
             try self?.makeGIFWork(inputURL: inputURL, outputURL: outputURL, options: options,
                                   operationID: id, token: token)
         }
     }
 
-    func compressImage(inputURL: URL, outputURL: URL, options: MediaImageOptions) {
-        run(.imageCompressor) { [weak self] id, token in
+    func compressImage(inputURL: URL, outputURL: URL, options: MediaImageOptions,
+                       replacement: MediaSupport.ConfirmedOutput? = nil) {
+        run(.imageCompressor, replacement: replacement) { [weak self] id, token in
             try self?.processImagesWork(inputURLs: [inputURL],
                                         outputDirectory: outputURL.deletingLastPathComponent(),
                                         explicitOutputURL: outputURL,
@@ -279,27 +310,38 @@ final class MediaService: ObservableObject {
         }
     }
 
-    func extractText(inputURL: URL, outputURL: URL?, options: MediaTextOptions) {
-        run(.textExtractor) { [weak self] id, token in
+    func extractText(inputURL: URL, outputURL: URL?, options: MediaTextOptions,
+                     replacement: MediaSupport.ConfirmedOutput? = nil) {
+        run(.textExtractor, replacement: replacement) { [weak self] id, token in
             try self?.extractTextWork(inputURL: inputURL, outputURL: outputURL, options: options,
                                       operationID: id, token: token)
         }
     }
 
-    private func run(_ tool: MediaTool,
+    private func run(_ tool: MediaTool, replacement: MediaSupport.ConfirmedOutput? = nil,
                      _ work: @escaping (UUID, MediaCancellationToken) throws -> Void) {
         let id = UUID()
-        let token = MediaCancellationToken()
+        let token = MediaCancellationToken(replacement: replacement)
         lock.lock()
-        self.token?.cancel()
-        self.activeProcess?.terminate()
-        self.activeVisionRequest?.cancel()
+        guard operationID == nil else {
+            lock.unlock()
+            return
+        }
         self.operationID = id
         self.token = token
         self.activeProcess = nil
         self.activeVisionRequest = nil
         lock.unlock()
-        publish(.running(progress: 0, message: tool.rawValue), operationID: id)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let activity = self.activity,
+                  self.lock.withLock({ self.operationID == id }) else { return }
+            ActivityCenter.shared.start(activity, mediaTool: tool) { [weak self] in
+                guard let self, self.lock.withLock({ self.operationID == id }) else { return }
+                self.cancel()
+            }
+            if token.isCancelled { ActivityCenter.shared.setCancellation(activity) }
+        }
+        publish(.running(progress: 0), operationID: id)
 
         queue.async { [weak self] in
             do {
@@ -352,9 +394,8 @@ final class MediaService: ObservableObject {
                                         token: token)
         }
 
-        try commit(stagedOutputURL, at: outputURL, operationID: operationID, token: token)
+        let outputURL = try commit(stagedOutputURL, at: outputURL, operationID: operationID, token: token)
         MediaSupport.makeVisibleIfNeeded(outputURL)
-        publish(.running(progress: 1, message: "video"), operationID: operationID)
         let result = MediaResult(tool: .videoCompressor,
                                  inputURL: inputURL,
                                  outputURL: outputURL,
@@ -434,7 +475,7 @@ final class MediaService: ObservableObject {
                 throw MediaFailureBox(.videoConversionFailed)
             }
             let estimate = max(1, trim.duration * 0.75)
-            publish(.running(progress: min(0.95, elapsed / estimate), message: "video"), operationID: operationID)
+            publish(.running(progress: min(0.95, elapsed / estimate)), operationID: operationID)
             Thread.sleep(forTimeInterval: 0.08)
         }
         if token.isCancelled {
@@ -471,14 +512,14 @@ final class MediaService: ObservableObject {
                 targetBytes: targetBytes,
                 destination: stagedOutputURL,
                 isCancelled: { token.isCancelled },
-                progress: { value in
+                progress: { attempt, value in
                     // The encoder reports every frame, which would put thousands
                     // of hops on the main queue for one conversion.
                     let percent = Int(value * 100)
                     guard percent != publishedPercent else { return }
                     publishedPercent = percent
-                    self.publish(.running(progress: value, message: "video"),
-                                 operationID: operationID)
+                    self.publish(.running(progress: value, attempt: attempt),
+                                 operationID: operationID, measuredProgress: value)
                 })
         } catch let error as MediaVideoTargetEncoder.EncodeError {
             throw MediaFailureBox(mediaFailure(for: error))
@@ -528,6 +569,7 @@ final class MediaService: ObservableObject {
                          trim: trim,
                          width: width,
                          fps: fps,
+                         attempt: targeted ? pass + 1 : nil,
                          options: options,
                          operationID: operationID,
                          token: token)
@@ -543,7 +585,7 @@ final class MediaService: ObservableObject {
             fps = plan.fps
         }
 
-        try commit(stagedOutputURL, at: outputURL, operationID: operationID, token: token)
+        let outputURL = try commit(stagedOutputURL, at: outputURL, operationID: operationID, token: token)
         MediaSupport.makeVisibleIfNeeded(outputURL)
         let result = MediaResult(tool: .gifMaker,
                                  inputURL: inputURL,
@@ -560,6 +602,7 @@ final class MediaService: ObservableObject {
                           trim: MediaTrimRange,
                           width: Int,
                           fps: Double,
+                          attempt: Int?,
                           options: MediaGIFOptions,
                           operationID: UUID,
                           token: MediaCancellationToken) throws {
@@ -600,8 +643,9 @@ final class MediaService: ObservableObject {
                 ],
                 kCGImageDestinationLossyCompressionQuality: MediaSupport.sanitizedQuality(options.quality),
             ] as CFDictionary)
-            publish(.running(progress: Double(index + 1) / Double(frameCount), message: "gif"),
-                    operationID: operationID)
+            let progress = min(0.99, Double(index + 1) / Double(frameCount))
+            publish(.running(progress: progress, attempt: attempt),
+                    operationID: operationID, measuredProgress: progress)
         }
 
         guard CGImageDestinationFinalize(destination) else { throw MediaFailureBox(.unsupported) }
@@ -636,27 +680,27 @@ final class MediaService: ObservableObject {
         }
 
         for (offset, inputURL) in inputs.enumerated() {
-            try checkCancellation(token)
+            if token.isCancelled { break }
             let inputBytes = fileSize(inputURL)
             do {
                 let prepared = try makeProcessedImage(inputURL: inputURL,
                                                       options: options,
                                                       watermarkLogo: watermarkLogo,
                                                       token: token)
-                let outputURL = explicitOutputURL ?? MediaSupport.imageOutputURL(for: inputURL,
+                let destination = explicitOutputURL ?? MediaSupport.imageOutputURL(for: inputURL,
                                                                                  outputDirectory: outputDirectory,
                                                                                  options: options,
                                                                                  index: offset + 1,
                                                                                  outputSize: prepared.size,
                                                                                  reservedPaths: reservedOutputPaths)
-                reservedOutputPaths.insert(outputURL.standardizedFileURL.path)
-                let stagedOutputURL = try stagedOutput(inputURL: inputURL, outputURL: outputURL)
+                let stagedOutputURL = try stagedOutput(inputURL: inputURL, outputURL: destination)
                 defer { MediaSupport.discardStagedOutput(stagedOutputURL) }
                 try writeImage(prepared.image,
                                properties: prepared.properties,
                                outputURL: stagedOutputURL,
                                options: options)
-                try commit(stagedOutputURL, at: outputURL, operationID: operationID, token: token)
+                let outputURL = try commit(stagedOutputURL, at: destination, operationID: operationID, token: token)
+                reservedOutputPaths.insert(outputURL.standardizedFileURL.path)
                 MediaSupport.makeVisibleIfNeeded(outputURL)
                 preserveModificationDateIfNeeded(from: inputURL, to: outputURL, options: options)
                 let itemOutputBytes = fileSize(outputURL)
@@ -669,6 +713,7 @@ final class MediaService: ObservableObject {
                                                              outputBytes: itemOutputBytes,
                                                              failure: nil))
             } catch let failure as MediaFailureBox {
+                if token.isCancelled { break }
                 if inputs.count == 1 { throw failure }
                 itemResults.append(MediaImageBatchItemResult(inputURL: inputURL,
                                                              outputURL: nil,
@@ -676,6 +721,7 @@ final class MediaService: ObservableObject {
                                                              outputBytes: 0,
                                                              failure: failure.failure))
             } catch {
+                if token.isCancelled { break }
                 if inputs.count == 1 { throw error }
                 itemResults.append(MediaImageBatchItemResult(inputURL: inputURL,
                                                              outputURL: nil,
@@ -683,12 +729,18 @@ final class MediaService: ObservableObject {
                                                              outputBytes: 0,
                                                              failure: .failed(error.localizedDescription)))
             }
-            publish(.running(progress: Double(offset + 1) / Double(inputs.count), message: "image"),
-                    operationID: operationID)
+            let progress = Double(offset + 1) / Double(inputs.count)
+            publish(.running(progress: progress), operationID: operationID,
+                    measuredProgress: progress, detail: inputs.count > 1 ? "\(offset + 1) / \(inputs.count)" : nil)
         }
 
         guard !outputURLs.isEmpty else {
+            try checkCancellation(token)
             throw MediaFailureBox(itemResults.compactMap(\.failure).first ?? .unsupported)
+        }
+        for input in inputs.dropFirst(itemResults.count) {
+            itemResults.append(MediaImageBatchItemResult(inputURL: input, outputURL: nil,
+                                                         originalBytes: 0, outputBytes: 0, failure: .cancelled))
         }
 
         let result = MediaResult(tool: .imageCompressor,
@@ -806,7 +858,7 @@ final class MediaService: ObservableObject {
             throw MediaFailureBox(.unsupported)
         }
         try checkCancellation(token)
-        publish(.running(progress: 0.2, message: "ocr"), operationID: operationID)
+        publish(.running(progress: 0.2), operationID: operationID)
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = options.accurate ? .accurate : .fast
         request.usesLanguageCorrection = options.languageCorrection
@@ -821,27 +873,23 @@ final class MediaService: ObservableObject {
         let text = (request.results ?? [])
             .compactMap { $0.topCandidates(1).first?.string }
             .joined(separator: "\n")
+        var savedURL: URL?
         if let outputURL {
             let stagedOutputURL = try stagedOutput(inputURL: inputURL, outputURL: outputURL)
             defer { MediaSupport.discardStagedOutput(stagedOutputURL) }
             try text.write(to: stagedOutputURL, atomically: true, encoding: .utf8)
-            try commit(stagedOutputURL, at: outputURL, operationID: operationID, token: token)
-            MediaSupport.makeVisibleIfNeeded(outputURL)
+            let saved = try commit(stagedOutputURL, at: outputURL, operationID: operationID, token: token)
+            MediaSupport.makeVisibleIfNeeded(saved)
+            savedURL = saved
         }
         let result = MediaResult(tool: .textExtractor,
                                  inputURL: inputURL,
-                                 outputURL: outputURL,
+                                 outputURL: savedURL,
                                  originalBytes: fileSize(inputURL),
-                                 outputBytes: outputURL.map(fileSize) ?? Int64(text.utf8.count),
+                                 outputBytes: savedURL.map(fileSize) ?? Int64(text.utf8.count),
                                  elapsed: Date().timeIntervalSince(started),
                                  text: text)
         publish(.completed(result), operationID: operationID)
-    }
-
-    /// A dropped file that does not fit the selected tool: surface the same
-    /// "unsupported" message a failed run would, instead of accepting it.
-    func rejectUnsupportedInput() {
-        state = .failed(.unsupported)
     }
 
     private func stagedOutput(inputURL: URL, outputURL: URL) throws -> URL {
@@ -854,14 +902,15 @@ final class MediaService: ObservableObject {
     private func commit(_ stagedURL: URL,
                         at outputURL: URL,
                         operationID: UUID,
-                        token: MediaCancellationToken) throws {
+                        token: MediaCancellationToken) throws -> URL {
         lock.lock()
         defer { lock.unlock() }
         guard self.operationID == operationID, !token.isCancelled else {
             throw MediaFailureBox(.cancelled)
         }
-        try MediaSupport.installStagedOutput(stagedURL, at: outputURL,
-                                             replacingExisting: replacesExistingOutputs)
+        return try MediaSupport.installStagedOutput(stagedURL, at: outputURL,
+                                                    replacingExisting: replacesExistingOutputs && token.replacement?.matches(outputURL) == true,
+                                                    retryCollision: token.replacement == nil)
     }
 
     private func resize(_ image: CGImage, maxDimension: Int) -> CGImage? {
@@ -1296,18 +1345,43 @@ final class MediaService: ObservableObject {
         lock.unlock()
     }
 
-    private func publish(_ state: MediaServiceState, operationID: UUID? = nil) {
+    private func publishActivity(_ action: ActivityCenter.Action, state: MediaServiceState,
+                                 progress: Double?, detail: String?) {
+        let center = ActivityCenter.shared
+        switch state {
+        case .idle:
+            center.dismiss(action)
+        case .running(_, let attempt):
+            let stage = attempt.map { ActivityStrings.localized(L10n.shared.language).attempt($0) }
+            center.update(action, .running, detail: stage ?? detail, progress: progress)
+        case .completed(let result):
+            let batch = result.imageBatchItems.count > 1
+            let summary = batch
+                ? "\(result.processedCount) / \(result.imageBatchItems.count)"
+                : result.outputURL?.lastPathComponent
+            center.update(action, result.failedCount > 0 ? .partial : .completed, detail: summary)
+        case .failed: center.update(action, .failed)
+        case .cancelled: center.update(action, .cancelled)
+        }
+    }
+
+    private func publish(_ state: MediaServiceState, operationID: UUID? = nil,
+                         measuredProgress: Double? = nil, detail: String? = nil) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             if let operationID {
-                self.lock.lock()
-                let isCurrent = self.operationID == operationID
-                self.lock.unlock()
-                guard isCurrent else { return }
+                guard self.lock.withLock({ self.operationID == operationID }) else { return }
             }
-            self.state = state
             if let operationID, state.isTerminal {
                 self.clearOperation(operationID)
+            }
+            if case .completed(let result) = state, result.imageBatchItems.count <= 1,
+               let output = result.outputURL, self.workspace.outputURL != output {
+                self.workspace.outputURL = output
+            }
+            self.state = state
+            if let activity = self.activity {
+                self.publishActivity(activity, state: state, progress: measuredProgress, detail: detail)
             }
         }
     }
