@@ -47,7 +47,7 @@ final class BrowserCleanerTests: XCTestCase {
                 completed.fulfill()
             }
         }
-        cleaner.cleanSelected(escalate: false)
+        cleaner.cleanSelected()
         wait(for: [completed], timeout: 10)
         subscription.cancel()
         return finished
@@ -237,10 +237,10 @@ final class BrowserCleanerTests: XCTestCase {
         let chromeRoot = home.appendingPathComponent("Library/Application Support/Google/Chrome", isDirectory: true)
         try fm.createDirectory(at: chromeRoot, withIntermediateDirectories: true)
 
-        var trashedCount = 0
-        let originalRunner = JunkCleaner.trashRunner
-        JunkCleaner.trashRunner = { _ in trashedCount += 1 }
-        addTeardownBlock { JunkCleaner.trashRunner = originalRunner }
+        var deletedCount = 0
+        let originalRunner = JunkCleaner.removalRunner
+        JunkCleaner.removalRunner = { _ in deletedCount += 1 }
+        addTeardownBlock { JunkCleaner.removalRunner = originalRunner }
 
         // 1. Target is profile root itself
         let rootTarget = BrowserJunk.Target(url: chromeRoot)
@@ -251,9 +251,9 @@ final class BrowserCleanerTests: XCTestCase {
             browserTargets: [rootTarget]
         )
         XCTAssertFalse(JunkCleaner.mayRemove(rootItem), "mayRemove must reject profile root as target")
-        let rootOutcomes = JunkCleaner.trashBrowserTargets(rootItem)
+        let rootOutcomes = JunkCleaner.removeBrowserTargets(rootItem)
         XCTAssertEqual(rootOutcomes, [.failed])
-        XCTAssertEqual(trashedCount, 0)
+        XCTAssertEqual(deletedCount, 0)
 
         // 2. Target is unexpected subpath (History)
         let historyURL = chromeRoot.appendingPathComponent("Default/History")
@@ -266,9 +266,9 @@ final class BrowserCleanerTests: XCTestCase {
             browserTargets: [historyTarget]
         )
         XCTAssertFalse(JunkCleaner.mayRemove(historyItem), "mayRemove must reject unexpected subpath (History)")
-        let historyOutcomes = JunkCleaner.trashBrowserTargets(historyItem)
+        let historyOutcomes = JunkCleaner.removeBrowserTargets(historyItem)
         XCTAssertEqual(historyOutcomes, [.failed])
-        XCTAssertEqual(trashedCount, 0)
+        XCTAssertEqual(deletedCount, 0)
 
         // 3. Target is a symlink
         let outsideDir = home.appendingPathComponent("outside", isDirectory: true)
@@ -285,9 +285,9 @@ final class BrowserCleanerTests: XCTestCase {
             browserTargets: [symlinkTarget]
         )
         XCTAssertFalse(JunkCleaner.mayRemove(symlinkItem), "mayRemove must reject symlinks")
-        let symlinkOutcomes = JunkCleaner.trashBrowserTargets(symlinkItem)
+        let symlinkOutcomes = JunkCleaner.removeBrowserTargets(symlinkItem)
         XCTAssertEqual(symlinkOutcomes, [.failed])
-        XCTAssertEqual(trashedCount, 0)
+        XCTAssertEqual(deletedCount, 0)
 
         // 4. Target with identity mismatch
         let validDir = chromeRoot.appendingPathComponent("Default/GPUCache", isDirectory: true)
@@ -301,9 +301,9 @@ final class BrowserCleanerTests: XCTestCase {
             browserTargets: [mismatchTarget]
         )
         XCTAssertFalse(JunkCleaner.mayRemove(mismatchItem), "mayRemove must reject identity mismatch")
-        let mismatchOutcomes = JunkCleaner.trashBrowserTargets(mismatchItem)
+        let mismatchOutcomes = JunkCleaner.removeBrowserTargets(mismatchItem)
         XCTAssertEqual(mismatchOutcomes, [CleanerSupport.RemovalOutcome.failed])
-        XCTAssertEqual(trashedCount, 0)
+        XCTAssertEqual(deletedCount, 0)
     }
 
     /// AC-02.2.2: Com fixture de dois navegadores (A e B) e seleção só de A: cleanSelected move exatamente os alvos de A,
@@ -335,13 +335,13 @@ final class BrowserCleanerTests: XCTestCase {
         let firefoxCacheDir = home.appendingPathComponent("Library/Caches/Firefox/Profiles/p1/cache2", isDirectory: true)
         try writeDirWithFile(firefoxCacheDir, fileName: "b.bin", bytes: 8000)
 
-        var trashedURLs: [URL] = []
-        let originalTrash = JunkCleaner.trashRunner
-        JunkCleaner.trashRunner = { url in
-            trashedURLs.append(url)
+        var deletedURLs: [URL] = []
+        let originalRemoval = JunkCleaner.removalRunner
+        JunkCleaner.removalRunner = { url in
+            deletedURLs.append(url)
             try FileManager.default.removeItem(at: url)
         }
-        addTeardownBlock { JunkCleaner.trashRunner = originalTrash }
+        addTeardownBlock { JunkCleaner.removalRunner = originalRemoval }
 
         let chromeTarget = BrowserJunk.Target(url: chromeCacheDir)
         let expectedSizeA = JunkCleaner.directorySize(of: chromeCacheDir, fm: fm)
@@ -366,12 +366,11 @@ final class BrowserCleanerTests: XCTestCase {
         let cleaner = JunkCleaner(gate: CleanerPassGate())
         let phase = cleanAndWait(cleaner, items: [chromeItem, firefoxItem])
 
-        guard case .done(let moved, let freed, let failed) = phase else {
+        guard case .done(let freed, let failed) = phase else {
             return XCTFail("Expected .done phase")
         }
 
-        XCTAssertEqual(moved, expectedSizeA, "Should move exactly A's selected size")
-        XCTAssertEqual(freed, 0)
+        XCTAssertEqual(freed, expectedSizeA, "Should delete exactly A's selected size")
         XCTAssertEqual(failed, 0)
 
         // Check disk state:
@@ -392,7 +391,7 @@ final class BrowserCleanerTests: XCTestCase {
 
         let expectedMovedPart1 = JunkCleaner.directorySize(of: cache1, fm: fm)
 
-        JunkCleaner.trashRunner = { url in
+        JunkCleaner.removalRunner = { url in
             if url.lastPathComponent == "Code Cache" {
                 throw NSError(domain: "test", code: 1, userInfo: nil)
             }
@@ -410,17 +409,17 @@ final class BrowserCleanerTests: XCTestCase {
         let partialCleaner = JunkCleaner(gate: CleanerPassGate())
         let partialPhase = cleanAndWait(partialCleaner, items: [multiTargetItem])
 
-        guard case .done(let partialMoved, _, let partialFailed) = partialPhase else {
+        guard case .done(let partialFreed, let partialFailed) = partialPhase else {
             return XCTFail("Expected .done for partial failure")
         }
 
-        XCTAssertEqual(partialMoved, expectedMovedPart1, "Part 1 should be counted as moved")
+        XCTAssertEqual(partialFreed, expectedMovedPart1, "Part 1 should be counted as moved")
         XCTAssertEqual(partialFailed, 1, "Part 2 failure should be recorded")
         XCTAssertFalse(fm.fileExists(atPath: cache1.path), "Part 1 was moved without rollback")
         XCTAssertTrue(fm.fileExists(atPath: cache2.path), "Part 2 stayed behind")
 
         let failedItem = try XCTUnwrap(partialCleaner.failedItems.first)
-        XCTAssertEqual(failedItem.reason, "not fully moved to the Trash")
+        XCTAssertEqual(failedItem.reason, "incomplete removal")
     }
 
     /// AC-02.3.1: Adversarial: com seam devolvendo bundle de A como rodando, cleanSelected sobre A e B remove zero alvos de A,
@@ -437,13 +436,13 @@ final class BrowserCleanerTests: XCTestCase {
         let firefoxCacheDir = home.appendingPathComponent("Library/Caches/Firefox/Profiles/p1/cache2", isDirectory: true)
         try writeDirWithFile(firefoxCacheDir, fileName: "b.bin", bytes: 4000)
 
-        var trashedURLs: [URL] = []
-        let originalTrash = JunkCleaner.trashRunner
-        JunkCleaner.trashRunner = { url in
-            trashedURLs.append(url)
+        var deletedURLs: [URL] = []
+        let originalRemoval = JunkCleaner.removalRunner
+        JunkCleaner.removalRunner = { url in
+            deletedURLs.append(url)
             try FileManager.default.removeItem(at: url)
         }
-        addTeardownBlock { JunkCleaner.trashRunner = originalTrash }
+        addTeardownBlock { JunkCleaner.removalRunner = originalRemoval }
 
         let originalRunning = JunkCleaner.runningBundleIDs
         // Set Chrome as running
@@ -471,12 +470,11 @@ final class BrowserCleanerTests: XCTestCase {
         let cleaner = JunkCleaner(gate: CleanerPassGate())
         let phase = cleanAndWait(cleaner, items: [itemA, itemB])
 
-        guard case .done(let moved, let freed, let failed) = phase else {
+        guard case .done(let freed, let failed) = phase else {
             return XCTFail("Expected .done phase")
         }
 
-        XCTAssertEqual(moved, expectedSizeB, "Only B was cleaned")
-        XCTAssertEqual(freed, 0)
+        XCTAssertEqual(freed, expectedSizeB, "Only B was cleaned")
         XCTAssertEqual(failed, 0, "Skipped browser A is NOT a failure")
 
         // A's files must NOT be touched
@@ -496,9 +494,9 @@ final class BrowserCleanerTests: XCTestCase {
         let firefoxCacheDir = home.appendingPathComponent("Library/Caches/Firefox/Profiles/p1/cache2", isDirectory: true)
         try writeDirWithFile(firefoxCacheDir, fileName: "b.bin", bytes: 2000)
 
-        let originalTrash = JunkCleaner.trashRunner
-        JunkCleaner.trashRunner = { try FileManager.default.removeItem(at: $0) }
-        addTeardownBlock { JunkCleaner.trashRunner = originalTrash }
+        let originalRemoval = JunkCleaner.removalRunner
+        JunkCleaner.removalRunner = { try FileManager.default.removeItem(at: $0) }
+        addTeardownBlock { JunkCleaner.removalRunner = originalRemoval }
 
         let originalRunning = JunkCleaner.runningBundleIDs
         JunkCleaner.runningBundleIDs = { [] }

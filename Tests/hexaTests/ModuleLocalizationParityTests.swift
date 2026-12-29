@@ -67,6 +67,7 @@ final class ModuleLocalizationParityTests: XCTestCase {
         \.cleanerBrowserAccessPendingReason, \.cleanerSkippedBrowsersFormat,
         \.cleanerNotificationSkippedBrowsersFormat, \.cleanerCleanSizeFormat, \.cleanerScheduleTitle,
         \.cleanerScheduleOff, \.cleanerScheduleDaily, \.cleanerScheduleWeekly, \.cleanerScheduleCaption,
+        \.cleanerSchedulePaused, \.cleanerScheduleConsent, \.cleanerSomeFailed,
         \.cleanerScheduleLastFormat, \.cleanerAutoNotificationFormat, \.cleanerScheduleNextFormat,
         \.cleanerScheduleRanFormat, \.cleanerSchedulePostponed, \.cleanerScheduleNotifyToggle,
         \.cleanerAbortAll, \.cleanerAutoRunning, \.cleanerAutoInterrupted, \.cleanerNotifDenied,

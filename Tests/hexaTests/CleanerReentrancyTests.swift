@@ -35,13 +35,13 @@ final class CleanerReentrancyTests: XCTestCase {
             .idle,
             .scanning,
             .cleaning,
-            .done(movedToTrash: 1, freedPermanently: 0, failed: 0),
+            .done(freedPermanently: 1, failed: 0),
         ]
 
         for phase in phases {
             cleaner.items = items
             cleaner.setPhaseForTesting(phase)
-            cleaner.cleanSelected(escalate: false)
+            cleaner.cleanSelected()
 
             XCTAssertEqual(cleaner.phase, phase, "\(phase)")
             XCTAssertEqual(cleaner.items.map(\.id), items.map(\.id), "\(phase)")
@@ -78,7 +78,7 @@ final class CleanerReentrancyTests: XCTestCase {
         defer { subscription.cancel() }
 
         // First call, from the main thread: accepted, starts the one pass.
-        cleaner.cleanSelected(escalate: false)
+        cleaner.cleanSelected()
         XCTAssertEqual(cleaner.phase, .cleaning)
 
         // Second call, from another thread while the first pass is in flight.
@@ -88,7 +88,7 @@ final class CleanerReentrancyTests: XCTestCase {
         var phaseAfterSecond: JunkCleaner.Phase?
         var idsAfterSecond: [UUID] = []
         DispatchQueue.global(qos: .userInitiated).async {
-            cleaner.cleanSelected(escalate: false)
+            cleaner.cleanSelected()
             phaseAfterSecond = cleaner.phase
             idsAfterSecond = cleaner.items.map(\.id)
             secondReturned.signal()
@@ -107,7 +107,7 @@ final class CleanerReentrancyTests: XCTestCase {
         XCTAssertEqual(published, 1, "exactly one pass may start")
         // Each fixture is refused by the removal rule, so the single pass
         // reports three failures and nothing moved.
-        XCTAssertEqual(result, .done(movedToTrash: 0, freedPermanently: 0, failed: 3))
+        XCTAssertEqual(result, .done(freedPermanently: 0, failed: 3))
         XCTAssertTrue(cleaner.items.isEmpty)
         XCTAssertTrue(items.allSatisfy { FileManager.default.fileExists(atPath: $0.url.path) })
     }
@@ -150,7 +150,7 @@ final class CleanerReentrancyTests: XCTestCase {
             returned.enter()
             DispatchQueue.global(qos: .userInitiated).async {
                 gate.wait()
-                cleaner.cleanSelected(escalate: false)
+                cleaner.cleanSelected()
                 returned.leave()
             }
         }
@@ -168,7 +168,7 @@ final class CleanerReentrancyTests: XCTestCase {
         XCTAssertEqual(started, 1, "exactly one pass may start")
         // Each fixture is refused by the removal rule, so the single pass
         // reports three failures and nothing moved.
-        XCTAssertEqual(finished, [.done(movedToTrash: 0, freedPermanently: 0, failed: 3)])
+        XCTAssertEqual(finished, [.done(freedPermanently: 0, failed: 3)])
         XCTAssertTrue(cleaner.items.isEmpty)
         XCTAssertTrue(items.allSatisfy { FileManager.default.fileExists(atPath: $0.url.path) })
     }

@@ -674,11 +674,10 @@ final class SpaceInventoryTests: XCTestCase {
             XCTAssertFalse(section.contains(forbidden), "the map must not offer \(forbidden)")
         }
         let exit = try XCTUnwrap(view.range(of: ".onDisappear {"))
-        XCTAssertTrue(view[exit.upperBound...].prefix(400).contains("cancelSpaceInventory()"),
-                      "leaving the surface must stop the reading")
+        XCTAssertFalse(view[exit.upperBound...].prefix(400).contains("cancelSpaceInventory()"),
+                       "Changing screens must preserve a requested measurement")
 
-        // What the exit does: a finished map is not marked partial by an exit
-        // that found nothing running, and no run survives the exit.
+        // An explicit cancellation after completion leaves the result intact.
         XCTAssertEqual(cleaner.spaceMap?.cancelled, false)
         cleaner.cancelSpaceInventory()
         XCTAssertEqual(cleaner.spaceMap?.cancelled, false,
@@ -865,10 +864,10 @@ final class SpaceInventoryTests: XCTestCase {
         XCTAssertTrue(route.contains("spaceMapOpen"), "the content switch carries the map route")
         XCTAssertTrue(route.contains("spaceMapScreen"), "the content switch shows the map")
 
-        // Back drops the route and stops the reading, without resetting the Cleaner.
+        // Back drops the route while the requested measurement continues.
         let close = try viewSlice(view, from: "private func closeSpaceMap", to: "// MARK: Large and old files")
         XCTAssertTrue(close.contains("spaceMapOpen = false"))
-        XCTAssertTrue(close.contains("cancelSpaceInventory()"), "Back stops a reading still running")
+        XCTAssertFalse(close.contains("cancelSpaceInventory()"), "Back preserves a requested measurement")
         XCTAssertFalse(close.contains("reset()"), "Back never resets the Cleaner")
         XCTAssertFalse(close.contains("phase"), "Back leaves the Cleaner's phase as it was")
     }
