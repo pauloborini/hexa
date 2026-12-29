@@ -7,7 +7,32 @@ Gates de validação do hexa (Swift/SwiftUI, SwiftPM, macOS 14+). Aplicados a ca
 1. `swift build` na raiz: o gate fecha com TODOS os alvos do `Package.swift` compilando (app `Hexa` + helpers `FanControlHelper`, `NowPlayingAdapter` + system libraries).
 2. `swift test`: obrigatório quando o alvo alterado (ou tocado pela mudança) tiver testes em `Tests/`; sem testes no recorte, o gate é dispensado.
 3. Build de distribuição: `./build.sh` (script na raiz, slice M8); o `.app` gerado em `build/hexa.app` fica fora do Git (`build/` já ignorado).
-4. `git diff HEAD --check`: sem conflito de whitespace/marcadores antes de qualquer commit.
+4. `git diff HEAD --check`: sem conflito de whitespace/marcadores antes de qualquer commit (também rechecado no range do push pelo hook `pre-push`).
+
+## Gate local automático
+
+Além do gate proporcional de sessão abaixo, o repositório executa dois gates
+mecânicos via `core.hooksPath` em `.githooks/`:
+
+| Hook | Alvo | Escopo | Custo | Bloqueia |
+|------|------|--------|-------|----------|
+| `pre-commit` | index staged | varredura de segredo nas linhas adicionadas | segundos | segredo no diff do commit |
+| `pre-push` | commit enviado e range | `git diff --check` no range | leitura Git | whitespace/marcadores no range |
+
+Nenhum dos dois roda `swift build`, `swift test` nem empacotamento: isso fica no
+gate proporcional desta regra. Instalação: `./scripts/install-git-hooks.sh`
+(gesto manual; `core.hooksPath` não viaja no clone).
+
+Index compartilhado no mesmo worktree:
+
+```bash
+HEXA_GATE_PATHS="Sources/Foo.swift" git commit -- Sources/Foo.swift
+```
+
+Emergência: `git commit --no-verify` ou `git push --no-verify`.
+
+Manifesto: `scripts/gate-manifest.json` (schema `hexa-gate-manifest/1`).
+Detalhes: `.githooks/README.md`.
 
 ## Critério
 

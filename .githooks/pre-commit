@@ -1,0 +1,31 @@
+#!/bin/sh
+#
+# Gate local de pre-commit.
+#
+# Estágios em `scripts/gate-manifest.json`, executados por
+# `scripts/run-gate.mjs --caller=pre-commit`. Só varredura de segredo no diff
+# staged (segundos). `swift build`, `swift test` e `git diff --check` ficam no
+# gate proporcional da sessão (operational_rules.md), não no hook.
+#
+# Index compartilhado:
+#   HEXA_GATE_PATHS="a.swift,b.swift" git commit -- a.swift b.swift
+#
+# Emergência ou WIP local: git commit --no-verify
+set -e
+
+export PATH="$HOME/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+for _node_dir in /opt/homebrew/Caskroom/cursor-cli/*/dist-package; do
+  [ -d "$_node_dir" ] && export PATH="$_node_dir:$PATH"
+done
+
+_git_common_dir="$(git rev-parse --path-format=absolute --git-common-dir)"
+export TMPDIR="$(dirname "$_git_common_dir")/.build/gate-tmp"
+mkdir -p "$TMPDIR"
+
+if [ -n "$HEXA_GATE_PATHS" ]; then
+  node scripts/run-gate.mjs --caller=pre-commit --paths="$HEXA_GATE_PATHS"
+else
+  node scripts/run-gate.mjs --caller=pre-commit
+fi
+
+echo "[pre-commit] OK"
