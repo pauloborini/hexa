@@ -8,15 +8,12 @@ import Combine
 /// Finds junk the Mac accumulates — leftovers of uninstalled apps, orphaned
 /// startup items, caches, logs, developer build junk, the Trash, forgotten
 /// screenshots — lets the user review every single path with its size, and
-/// moves what they confirm to the Trash. Nothing is deleted in place,
-/// nothing is touched while the scan runs, and nothing runs at all until the
-/// user opens the tool.
+/// permanently removes confirmed items. Scanning is read-only.
 ///
 /// The safety model, in order of importance:
 /// 1. Review first. Every item shows its full path and size before anything
 ///    happens, and uncertain finds start unchecked.
-/// 2. Trash, not delete. Every removal is a reversible move to the Trash
-///    (the Trash category itself is the one explicit exception).
+/// 2. Delete directly without escalating permissions.
 /// 3. Never guess against a living app. A leftover needs a bundle shaped
 ///    name, or a shared-container wrapper that leaves one, whose owner is
 ///    not installed, not running, not registered, not Apple, and not in the
@@ -28,14 +25,14 @@ import Combine
 ///    scan never enters another app's support tree; symbolic links are
 ///    never followed and each item is bound to its observed file identity.
 final class JunkCleaner: ObservableObject {
-    static let shared = JunkCleaner()
+    static let shared = JunkCleaner(activities: .shared)
 
     enum Phase: Equatable {
         case idle
         case scanning
         case results
         case cleaning
-        case done(movedToTrash: Int64, freedPermanently: Int64, failed: Int)
+        case done(freedPermanently: Int64, failed: Int)
     }
 
     struct Item: Identifiable, Equatable {
@@ -55,6 +52,7 @@ final class JunkCleaner: ObservableObject {
         /// other find. Its identity is fixed at scan time, like the item's own.
         let companion: URL?
         let companionIdentity: UninstallerSupport.FileIdentity?
+        let conversationActivity: Date?
         /// The Trash entries the scan counted, for the Trash row only; the
         /// removal reaches these and nothing that arrived later.
         let trashEntries: [TrashEntry]
@@ -62,14 +60,14 @@ final class JunkCleaner: ObservableObject {
         let browserKey: String?
         /// Display name for browser (e.g. "Google Chrome")
         let browserName: String?
-        /// Specific targets to be trashed for browser items
+        /// Specific targets to be deleted for browser items
         let browserTargets: [BrowserJunk.Target]
 
         var name: String { browserName ?? url.lastPathComponent }
 
         init(url: URL, category: CleanerSupport.Category, size: Int64,
              detail: String, recommended: Bool, companion: URL? = nil,
-             trashEntries: [TrashEntry] = [],
+             conversationActivity: Date? = nil, trashEntries: [TrashEntry] = [],
              browserKey: String? = nil, browserName: String? = nil,
              browserTargets: [BrowserJunk.Target] = []) {
             self.id = UUID()
@@ -81,6 +79,7 @@ final class JunkCleaner: ObservableObject {
             self.recommended = recommended
             self.include = recommended
             self.companion = companion
+            self.conversationActivity = conversationActivity
             self.companionIdentity = companion.flatMap { UninstallerSupport.fileIdentity(at: $0) }
             self.trashEntries = trashEntries
             self.browserKey = browserKey
@@ -99,6 +98,7 @@ final class JunkCleaner: ObservableObject {
             include: Bool,
             companion: URL?,
             companionIdentity: UninstallerSupport.FileIdentity?,
+            conversationActivity: Date?,
             trashEntries: [TrashEntry],
             browserKey: String?,
             browserName: String?,
@@ -113,6 +113,7 @@ final class JunkCleaner: ObservableObject {
             self.recommended = recommended
             self.include = include
             self.companion = companion
+            self.conversationActivity = conversationActivity
             self.companionIdentity = companionIdentity
             self.trashEntries = trashEntries
             self.browserKey = browserKey
@@ -132,6 +133,7 @@ final class JunkCleaner: ObservableObject {
                 include: include,
                 companion: companion,
                 companionIdentity: companionIdentity,
+                conversationActivity: conversationActivity,
                 trashEntries: trash,
                 browserKey: browserKey,
                 browserName: browserName,
@@ -154,9 +156,8 @@ final class JunkCleaner: ObservableObject {
     /// Reason an item could not be removed during a clean pass.
     enum FailureReason: String, Equatable, Codable, CaseIterable {
         case safetyGuardRefused
-        case trashIncomplete
-        case moveToTrashFailed
-        case finderNotRemoved
+        case removalIncomplete
+        case removalFailed
         case trashEntriesFailed
         case ignored
         case unknown
@@ -199,6 +200,10 @@ final class JunkCleaner: ObservableObject {
     @Published private(set) var browserAccessPending: Bool = false
     /// Standardized ignored paths loaded on demand from `ignoreStore`.
     @Published private(set) var ignoredPaths: [String] = []
+    @Published var ignoreListUnavailable = false
+
+    // A reset can release the UI gate while a recursive deletion is still finishing.
+    private static let deletionQueue = DispatchQueue(label: "hexa.cleaner.deletion", qos: .userInitiated)
     /// Recent Cleaner operation history entries loaded on demand from `historyStore`.
     @Published private(set) var recentHistory: [OperationHistoryEntry] = []
 
@@ -207,9 +212,8 @@ final class JunkCleaner: ObservableObject {
         Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
     }
 
-    /// Seam for moving to trash: injectable for testing.
-    static var trashRunner: (URL) throws -> Void = { url in
-        try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+    static var removalRunner: (URL) throws -> Void = { url in
+        try FileManager.default.removeItem(at: url)
     }
 
     /// Test seam: sets skippedBrowsers directly.
@@ -268,21 +272,26 @@ final class JunkCleaner: ObservableObject {
     let ignoreStore: CleanerIgnoreStore
     let historyStore: OperationHistoryStore
 
-    init(passHolder: CleanerPassGate.Holder = .manual,
+    private let activities: ActivityCenter?
+
+    init(activities: ActivityCenter? = nil, passHolder: CleanerPassGate.Holder = .manual,
          gate: CleanerPassGate = .shared,
          ignoreStore: CleanerIgnoreStore = .shared,
          historyStore: OperationHistoryStore = .shared) {
+        self.activities = activities
         self.passHolder = passHolder
         self.gate = gate
         self.ignoreStore = ignoreStore
         self.historyStore = historyStore
     }
 
-    /// Changes each time a clean starts or is reset, so a clean that finishes
-    /// late cannot land on a newer state.
+    /// Um reset invalida a execução para que o retorno antigo não altere uma nova limpeza.
     private(set) var cleanToken = UUID()
+    /// A Central ainda pode receber o resultado da exclusão interrompida pelo reset.
+    private var interruptedCleanToken: UUID?
     /// Lets a running clean's background loop see an abort.
     private var cleanCancellation: CleanerSupport.ScanCancellation?
+    @Published private(set) var cleanStopRequested = false
 
     /// Serializes scans so a re-scan started while one runs is ignored.
     private var scanToken = UUID()
@@ -313,10 +322,37 @@ final class JunkCleaner: ObservableObject {
     /// Their results are dropped when they arrive, and the pass gives up the
     /// Cleaner gate. A move already under way finishes on its own.
     func reset() {
+        resetMainPass()
+        clearSpaceInventory()
+        clearLargeFiles()
+        clearLocalModels()
+    }
+
+    /// A exclusão atual pode terminar antes de o trabalhador observar o cancelamento.
+    func abortMainPass() {
+        guard phase == .cleaning, let cleanCancellation else {
+            resetMainPass()
+            return
+        }
+        guard !cleanStopRequested else { return }
+        cleanStopRequested = true
+        cleanCancellation.cancel()
+        activities?.update(.clean, .stopping)
+    }
+
+    func resetMainPass() {
+        activities?.dismiss(.scan)
+        activities?.dismiss(.clean)
+        if phase == .scanning { activities?.update(.scan, .cancelled) }
+        if phase == .cleaning, cleanCancellation != nil {
+            interruptedCleanToken = cleanToken
+            activities?.update(.clean, .stopping)
+        }
+        cleanToken = UUID()
         scanToken = UUID()
         scanCancellation?.cancel()
         scanCancellation = nil
-        cleanToken = UUID()
+        cleanStopRequested = false
         cleanCancellation?.cancel()
         cleanCancellation = nil
         items = []
@@ -324,9 +360,6 @@ final class JunkCleaner: ObservableObject {
         skippedBrowsers = []
         browserAccessPending = false
         lastCleanRemovedCount = 0
-        clearSpaceInventory()
-        clearLargeFiles()
-        clearLocalModels()
         scanningCategory = nil
         phase = .idle
         gate.release(passHolder)
@@ -341,22 +374,31 @@ final class JunkCleaner: ObservableObject {
     /// under way, or when the stopped run has not published yet: a finished map
     /// of a previous run stays the complete result it was.
     func cancelSpaceInventory() {
+        cancelMapMeasurement()
+        cancelDrilldown()
+    }
+
+    func cancelMapMeasurement() {
         let runToken = spaceInventoryToken
         let stoppedARun = spaceInventoryIsComputing
         spaceInventoryToken = UUID()
         spaceInventoryCancellation?.cancel()
         spaceInventoryCancellation = nil
         spaceInventoryIsComputing = false
+        if stoppedARun { activities?.update(.space, .cancelled) }
         if stoppedARun, spaceMapPublishedToken == runToken {
             spaceMap = spaceMap?.markedCancelled()
         }
+    }
 
+    func cancelDrilldown() {
         let drilldownToken = spaceDrilldownToken
         let stoppedDrilldown = spaceDrilldownIsComputing
         spaceDrilldownToken = UUID()
         spaceDrilldownCancellation?.cancel()
         spaceDrilldownCancellation = nil
         spaceDrilldownIsComputing = false
+        if stoppedDrilldown { activities?.update(.folder, .cancelled) }
         if stoppedDrilldown,
            spaceDrilldownPublishedToken == drilldownToken,
            let last = spaceMapStack.last {
@@ -367,6 +409,8 @@ final class JunkCleaner: ObservableObject {
     /// Drops the measured inventory and cancels a measurement still running.
     private func clearSpaceInventory() {
         cancelSpaceInventory()
+        activities?.dismiss(.space)
+        activities?.dismiss(.folder)
         spaceInventory = nil
         spaceMap = nil
         spaceMapPublishedToken = nil
@@ -386,15 +430,25 @@ final class JunkCleaner: ObservableObject {
     // MARK: - Ignore list
 
     /// Loads persisted ignore paths on demand from `ignoreStore`.
-    func refreshIgnoredPaths() {
-        ignoredPaths = ignoreStore.allPaths()
+    @discardableResult
+    func refreshIgnoredPaths() -> Bool {
+        let available = ignoreStore.refresh()
+        ignoreListUnavailable = !available
+        if available {
+            ignoredPaths = ignoreStore.allPaths()
+            removeIgnoredInMemory(using: ignoreStore.pathSet())
+        }
+        return available
     }
 
     /// Adds `url` to the ignore list and removes matching entries immediately
     /// from both `items` and `largeFiles` in memory.
     @discardableResult
     func ignore(url: URL) -> Bool {
-        guard ignoreStore.add(url) else { return false }
+        guard ignoreStore.add(url) else {
+            ignoreListUnavailable = true
+            return false
+        }
         ignoredPaths = ignoreStore.allPaths()
         removeIgnoredInMemory(using: ignoreStore.pathSet())
         return true
@@ -438,11 +492,19 @@ final class JunkCleaner: ObservableObject {
     /// Measures direct children of `url` on demand and updates `spaceMapStack`.
     /// Cancels any previous drilldown walk in flight and ignores stale tokens.
     func drillInto(_ url: URL, home: String = NSHomeDirectory()) {
+        if spaceDrilldownIsComputing, let last = spaceMapStack.last {
+            spaceMapStack[spaceMapStack.count - 1] = last.markedCancelled()
+        }
         let token = UUID()
         spaceDrilldownToken = token
+        publishSpaceDrilldownSnapshot(SpaceDirectorySnapshot(directory: url, entries: [], denials: [],
+                                                             cancelled: false), token: token)
         spaceDrilldownCancellation?.cancel()
         let cancellation = CleanerSupport.ScanCancellation()
         spaceDrilldownCancellation = cancellation
+        activities?.start(.folder, detail: url.lastPathComponent) { [weak self] in
+            self?.cancelDrilldown()
+        }
         spaceDrilldownIsComputing = true
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -460,6 +522,7 @@ final class JunkCleaner: ObservableObject {
                 self.publishSpaceDrilldownSnapshot(snapshot, token: token)
                 self.spaceDrilldownCancellation = nil
                 self.spaceDrilldownIsComputing = false
+                self.activities?.update(.folder, snapshot.denials.isEmpty ? .completed : .partial)
             }
         }
     }
@@ -467,10 +530,8 @@ final class JunkCleaner: ObservableObject {
     /// Pops the drilldown stack one level (when `index == nil`) or truncates
     /// to `0...index`, cancelling any pending drilldown walk first.
     func popSpaceMap(to index: Int? = nil) {
-        spaceDrilldownToken = UUID()
-        spaceDrilldownCancellation?.cancel()
-        spaceDrilldownCancellation = nil
-        spaceDrilldownIsComputing = false
+        cancelDrilldown()
+        activities?.dismiss(.folder)
 
         if let index {
             if index < 0 {
@@ -528,9 +589,11 @@ final class JunkCleaner: ObservableObject {
     func measureLargeFiles(home: String = NSHomeDirectory(),
                            thresholds: LargeFiles.Thresholds? = nil,
                            defaults: UserDefaults = .standard) {
-        guard !largeFilesIsComputing, !largeFilesRemovalInFlight else { return }
+        guard !largeFilesIsComputing, !largeFilesRemovalInFlight, refreshIgnoredPaths() else { return }
         let token = UUID()
         largeFilesToken = token
+        activities?.dismiss(.removeLargeFiles)
+        activities?.start(.largeFiles) { [weak self] in self?.cancelLargeFiles() }
         largeFilesIsComputing = true
         largeFilesExpanded = false
         largeFilesRemoval = nil
@@ -543,7 +606,7 @@ final class JunkCleaner: ObservableObject {
         let ignored = ignoreStore.pathSet()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = LargeFiles.search(home: home, thresholds: chosen,
-                                           ignoredPaths: ignored,
+                                           ignoredPaths: ignored.union(CleanerPolicy.reservedBrewCaches()),
                                            cancellation: cancellation) { snapshot in
                 DispatchQueue.main.async { [weak self] in
                     self?.publishLargeFiles(snapshot, token: token)
@@ -562,6 +625,8 @@ final class JunkCleaner: ObservableObject {
                 )
                 self.largeFilesCancellation = nil
                 self.largeFilesIsComputing = false
+                self.activities?.update(.largeFiles, result.denied.isEmpty ? .completed : .partial,
+                                        detail: String(filteredCandidates.count))
             }
         }
     }
@@ -579,6 +644,7 @@ final class JunkCleaner: ObservableObject {
         largeFilesCancellation = nil
         largeFilesIsComputing = false
         if stoppedARun {
+            activities?.update(.largeFiles, .cancelled)
             largeFiles = (largeFiles ?? LargeFiles.SearchResult.empty).markedCancelled()
         }
     }
@@ -605,28 +671,23 @@ final class JunkCleaner: ObservableObject {
     /// Drops the list and cancels a search still running.
     private func clearLargeFiles() {
         cancelLargeFiles()
+        activities?.dismiss(.largeFiles)
+        activities?.dismiss(.removeLargeFiles)
         largeFiles = nil
         largeFilesRemoval = nil
         largeFilesExpanded = false
     }
 
-    /// Moves the confirmed selection to the Trash, one item at a time. Only the
-    /// ids given here can move, and only a confirmation moves anything: without
-    /// it the call does nothing. Each item is revalidated right before its move
-    /// by `LargeFiles.trash`, which also refuses a link or a replaced file, and
-    /// `trashRunner` is the only way to the Trash. The Cleaner's own selection,
-    /// its pass gate and its scheduler are never touched. While a search still
-    /// runs nothing moves: its snapshots may still list items already moved, so
-    /// the confirmation is dropped and the user confirms again on the finished list.
-    /// Only one batch runs at a time: a confirmation while one is in flight is dropped.
-    func trashLargeFiles(ids: Set<String>, confirmed: Bool,
+    /// Only a confirmed batch from a completed search may run. Each candidate
+    /// is revalidated immediately before deletion, independently of the scan.
+    func removeLargeFiles(ids: Set<String>, confirmed: Bool,
                          reviewedCandidates: [LargeFiles.Candidate]? = nil,
                          home: String = NSHomeDirectory(),
                          thresholds: LargeFiles.Thresholds? = nil,
                          defaults: UserDefaults = .standard,
-                         trash: @escaping (URL) throws -> Void = JunkCleaner.trashRunner) {
+                         delete: @escaping (URL) throws -> Void = JunkCleaner.removalRunner) {
         guard confirmed, !ids.isEmpty, !largeFilesIsComputing, !largeFilesRemovalInFlight,
-              let found = largeFiles else { return }
+              refreshIgnoredPaths(), let found = largeFiles else { return }
         let reviewed = reviewedCandidates.map { Dictionary(uniqueKeysWithValues: $0.map { ($0.id, $0) }) }
         let chosen = found.candidates.filter { candidate in
             ids.contains(candidate.id) && (reviewed == nil || reviewed?[candidate.id] == candidate)
@@ -634,13 +695,19 @@ final class JunkCleaner: ObservableObject {
         guard !chosen.isEmpty else { return }
         let plan = thresholds ?? LargeFiles.Thresholds.persisted(in: defaults)
         let ignoreStore = self.ignoreStore
+        activities?.dismiss(.largeFiles)
+        activities?.start(.removeLargeFiles, status: .queued)
         largeFilesRemovalInFlight = true
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let reports = LargeFiles.trash(chosen, confirmed: confirmed, home: home,
-                                           thresholds: plan, currentIgnoredPaths: { ignoreStore.pathSet() },
-                                           trash: trash)
-            let movedBytes = reports.reduce(Int64(0)) { sum, report in
-                if case let .movedToTrash(size) = report.outcome {
+        Self.deletionQueue.async { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                self?.activities?.update(.removeLargeFiles, .running)
+            }
+            let exclusions = CleanerIgnoreStore.DeletionCheck(ignoreStore)
+            let reports = LargeFiles.remove(chosen, confirmed: confirmed, home: home,
+                                           thresholds: plan, currentIgnoredPaths: exclusions.paths,
+                                           delete: delete)
+            let freedBytes = reports.reduce(Int64(0)) { sum, report in
+                if case let .deleted(size) = report.outcome {
                     return sum + size
                 }
                 return sum
@@ -650,6 +717,8 @@ final class JunkCleaner: ObservableObject {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.largeFilesRemovalInFlight = false
+                self.activities?.update(.removeLargeFiles, failedCount == 0 ? .completed : (removedCount == 0 ? .failed : .partial))
+                if exclusions.failed { self.ignoreListUnavailable = true }
                 // What moved is gone from the list; what stayed is still there
                 // to be read with its failure.
                 let moved = Set(reports.filter { !$0.isFailure }.map(\.id))
@@ -661,8 +730,7 @@ final class JunkCleaner: ObservableObject {
                 let entry = OperationHistoryEntry(
                     module: .cleaner,
                     title: L10n.shared.s.largeFilesTitle,
-                    movedBytes: movedBytes,
-                    freedBytes: 0,
+                    freedBytes: freedBytes,
                     removedCount: removedCount,
                     failedCount: failedCount,
                     source: "largeFiles"
@@ -685,12 +753,14 @@ final class JunkCleaner: ObservableObject {
         home: String = NSHomeDirectory(),
         activeProviders: @escaping () -> Set<LocalModelProvider> = LocalModelCleaner.activeProvidersDetector
     ) {
-        guard !localModelsIsComputing, !localModelsRemovalInFlight else { return }
+        guard !localModelsIsComputing, !localModelsRemovalInFlight, refreshIgnoredPaths() else { return }
         let token = UUID()
         localModelsToken = token
         localModelsCancellation?.cancel()
         let cancellation = CleanerSupport.ScanCancellation()
         localModelsCancellation = cancellation
+        activities?.dismiss(.removeModels)
+        activities?.start(.models) { [weak self] in self?.cancelLocalModels() }
         localModelsIsComputing = true
         hasLocalModelDiscovery = false
         localModelsRemovalResult = nil
@@ -699,6 +769,7 @@ final class JunkCleaner: ObservableObject {
         localModelsFailedProviders = []
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let reserved = CleanerPolicy.reservedBrewCaches()
             let discovery = LocalModelCleaner.discover(
                 home: home,
                 cancellation: cancellation,
@@ -709,16 +780,19 @@ final class JunkCleaner: ObservableObject {
                 self.localModelsCancellation = nil
                 defer { self.localModelsIsComputing = false }
                 guard !discovery.cancelled else { return }
-                self.localModels = discovery.items
+                self.localModels = Self.visibleModels(discovery.items, ignoring: self.ignoreStore.pathSet().union(reserved))
                 self.localModelsActiveProviders = discovery.activeProviders
                 self.localModelsFailedProviders = discovery.failedProviders
                 self.hasLocalModelDiscovery = true
+                self.activities?.update(.models, discovery.failedProviders.isEmpty ? .completed : .partial,
+                                        detail: String(self.localModels.count))
             }
         }
     }
 
     /// Stops any local model discovery currently in flight.
     func cancelLocalModels() {
+        if localModelsIsComputing { activities?.update(.models, .cancelled) }
         localModelsToken = UUID()
         localModelsCancellation?.cancel()
         localModelsCancellation = nil
@@ -727,6 +801,8 @@ final class JunkCleaner: ObservableObject {
 
     private func clearLocalModels() {
         cancelLocalModels()
+        activities?.dismiss(.models)
+        activities?.dismiss(.removeModels)
         hasLocalModelDiscovery = false
         localModels = []
         localModelsActiveProviders = []
@@ -741,35 +817,53 @@ final class JunkCleaner: ObservableObject {
         localModels[index].include = include
     }
 
-    /// Moves confirmed selected local models to the Trash after revalidating
+    /// Deletes confirmed local models after revalidating
     /// active providers, anti-symlink guards, identities, and blob references.
     func removeSelectedLocalModels(
         confirmed: Bool,
         reviewedItems: [LocalModelItem]? = nil,
         home: String = NSHomeDirectory(),
         activeProviders: @escaping () -> Set<LocalModelProvider> = LocalModelCleaner.activeProvidersDetector,
-        trash: @escaping (URL) throws -> Void = JunkCleaner.trashRunner
+        delete: @escaping (URL) throws -> Void = JunkCleaner.removalRunner
     ) {
-        guard confirmed, !localModelsIsComputing, !localModelsRemovalInFlight else { return }
+        guard confirmed, !localModelsIsComputing, !localModelsRemovalInFlight, refreshIgnoredPaths() else { return }
         let reviewed = reviewedItems.map { Dictionary(uniqueKeysWithValues: $0.map { ($0.id, $0) }) }
         let selected = localModels.filter { item in
             item.include && (reviewed == nil || reviewed?[item.id] == item)
         }
         guard !selected.isEmpty else { return }
 
+        let ignoreStore = self.ignoreStore
+        activities?.dismiss(.models)
+        activities?.start(.removeModels, status: .queued)
         localModelsRemovalInFlight = true
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        Self.deletionQueue.async { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                self?.activities?.update(.removeModels, .running)
+            }
+            let exclusions = CleanerIgnoreStore.DeletionCheck(ignoreStore)
             let result = LocalModelCleaner.remove(
                 selected,
                 home: home,
                 activeProviders: activeProviders,
-                trash: trash
+                delete: { url in
+                    guard let paths = exclusions.paths() else { throw CocoaError(.fileReadNoPermission) }
+                    let matcher = IgnoredMatcher(paths: paths)
+                    guard !matcher.contains(url, includingDescendants: true),
+                          !selected.contains(where: { $0.url == url && matcher.containsModel($0) }) else {
+                        throw CocoaError(.fileWriteNoPermission)
+                    }
+                    try delete(url)
+                }
             )
-            let movedIDs = Set(result.movedItems.map(\.id)).union(result.partiallyMovedIDs)
+            let deletedIDs = Set(result.deletedItems.map(\.id)).union(result.partiallyDeletedIDs)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.localModelsRemovalInFlight = false
-                self.localModels.removeAll { movedIDs.contains($0.id) }
+                let incomplete = !result.failedItems.isEmpty || !result.abortedProviders.isEmpty
+                self.activities?.update(.removeModels, incomplete ? (deletedIDs.isEmpty ? .failed : .partial) : .completed)
+                if exclusions.failed { self.ignoreListUnavailable = true }
+                self.localModels.removeAll { deletedIDs.contains($0.id) }
                 let activeProviders = result.failedItems.filter { $0.reason == .activeProvider }.map(\.item.provider)
                 self.localModelsActiveProviders.formUnion(activeProviders)
                 for index in self.localModels.indices where self.localModelsActiveProviders.contains(self.localModels[index].provider) {
@@ -778,9 +872,8 @@ final class JunkCleaner: ObservableObject {
                 let entry = OperationHistoryEntry(
                     module: .cleaner,
                     title: FeatureStrings.cleanerSpaceAndModels(L10n.shared.language).localModelsEntryTitle,
-                    movedBytes: result.movedBytes,
-                    freedBytes: 0,
-                    removedCount: result.movedCount,
+                    freedBytes: result.deletedBytes,
+                    removedCount: result.deletedCount,
                     failedCount: result.failedItems.count,
                     source: "localModels"
                 )
@@ -796,7 +889,7 @@ final class JunkCleaner: ObservableObject {
     /// `attended: false` is a pass nobody watches: it skips the screenshot
     /// search, which reads the user's own folders and can ask for access.
     func scan(attended: Bool, home: String = NSHomeDirectory()) {
-        guard phase != .scanning else { return }
+        guard phase != .scanning, phase != .cleaning, refreshIgnoredPaths() else { return }
         // A scan is a pass: it starts only when the gate is free or already ours.
         guard gate.acquire(passHolder) else { return }
         let token = UUID()
@@ -809,8 +902,11 @@ final class JunkCleaner: ObservableObject {
         skippedBrowsers = []
         browserAccessPending = false
         lastCleanRemovedCount = 0
-        clearSpaceInventory()
-        clearLargeFiles()
+        cleanStopRequested = false
+        if !spaceInventoryIsComputing && !spaceDrilldownIsComputing { clearSpaceInventory() }
+        if !largeFilesIsComputing { clearLargeFiles() }
+        activities?.dismiss(.clean)
+        activities?.start(.scan) { [weak self] in self?.resetMainPass() }
         phase = .scanning
         let includeSystem = home == NSHomeDirectory()
         let screenshots = attended ? Self.screenshotSearch(home: home) : nil
@@ -819,7 +915,7 @@ final class JunkCleaner: ObservableObject {
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard !cancellation.isCancelled else { return }
-            let initialMatcher = IgnoredMatcher(paths: ignoreStore.pathSet())
+            let initialMatcher = IgnoredMatcher(paths: ignoreStore.pathSet().union(CleanerPolicy.reservedBrewCaches()))
             let installed = Self.installedBundleIDs(cancellation: cancellation, home: home)
             guard !cancellation.isCancelled else { return }
             let pluginIDs = Self.audioPluginBundleIDs(cancellation: cancellation, home: home)
@@ -902,6 +998,8 @@ final class JunkCleaner: ObservableObject {
                 self.scanCancellation = nil
                 self.scanningCategory = nil
                 self.phase = .results
+                self.activities?.update(.scan, self.browserAccessPending ? .partial : .completed,
+                                        detail: ByteCountFormatter.string(fromByteCount: self.totalSize, countStyle: .file))
             }
         }
     }
@@ -918,13 +1016,15 @@ final class JunkCleaner: ObservableObject {
         guard !spaceInventoryIsComputing else { return }
         let token = UUID()
         spaceInventoryToken = token
+        activities?.start(.space) { [weak self] in self?.cancelMapMeasurement() }
         spaceInventoryIsComputing = true
         let cancellation = CleanerSupport.ScanCancellation()
         spaceInventoryCancellation = cancellation
         let claimedItems = items
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var locations: [String: SpaceMapEntry] = [:]
             let map = SpaceInventory.map(home: home, applications: applications,
-                                         cancellation: cancellation) { snapshot in
+                                         cancellation: cancellation, onLocations: { locations = $0 }) { snapshot in
                 DispatchQueue.main.async { [weak self] in
                     self?.publishSpaceMap(snapshot, token: token)
                 }
@@ -933,28 +1033,27 @@ final class JunkCleaner: ObservableObject {
                 self?.publishSpaceMap(map, token: token)
             }
             let rows = SpaceInventory.rows(home: home, excluding: claimedItems,
-                                           cancellation: cancellation)
+                                           cancellation: cancellation, measured: locations)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.spaceInventoryToken == token else { return }
                 self.spaceInventory = rows
                 self.spaceInventoryIsComputing = false
+                self.activities?.update(.space, map.denials.isEmpty ? .completed : .partial,
+                                        detail: ByteCountFormatter.string(fromByteCount: map.measuredTotal, countStyle: .file))
             }
         }
     }
 
     // MARK: - Clean
 
-    /// `escalate: false` leaves whatever the Trash move refused in place
-    /// instead of handing it to Finder, which is an administrator password
-    /// prompt. No default: each caller says whether someone is there to answer.
-    func cleanSelected(escalate: Bool, reviewedIDs: Set<UUID>? = nil) {
+    func cleanSelected(reviewedIDs: Set<UUID>? = nil, allowScheduledDeletion: (() -> Bool)? = nil) {
         // Only a reviewed result starts a pass. A call while one is in flight
         // (phase .cleaning) or from any other phase changes nothing. The check,
         // the selection and the transition run in one critical section, so
         // overlapping calls cannot both start a pass. The pass itself runs
         // below, after the lock is released.
         let started: (chosen: [Item], token: UUID, cancellation: CleanerSupport.ScanCancellation)? = phaseLock.withLock {
-            guard phase == .results else { return nil }
+            guard phase == .results, refreshIgnoredPaths() else { return nil }
             let selected = items.filter { $0.include && (reviewedIDs?.contains($0.id) ?? true) }
             guard !selected.isEmpty else { return nil }
             // The gate is taken in the same critical section as the move to
@@ -963,7 +1062,11 @@ final class JunkCleaner: ObservableObject {
             let token = UUID()
             let cancellation = CleanerSupport.ScanCancellation()
             cleanToken = token
+            interruptedCleanToken = nil
+            cleanStopRequested = false
             cleanCancellation = cancellation
+            activities?.dismiss(.scan)
+            activities?.start(.clean, status: .queued) { [weak self] in self?.abortMainPass() }
             phase = .cleaning
             return (selected, token, cancellation)
         }
@@ -972,65 +1075,50 @@ final class JunkCleaner: ObservableObject {
         let token = started.token
         let cancellation = started.cancellation
         let ignoreStore = self.ignoreStore
+        let automaticPass = passHolder == .automatic
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let fm = FileManager.default
-            let initialMatcher = IgnoredMatcher(paths: ignoreStore.pathSet())
-            let unignoredChosen = Self.filterIgnoredItems(chosen, using: initialMatcher)
-            // One installed-apps oracle for the whole pass, and only when the
-            // selection can ask for it: building it walks the application
-            // folders, and `mayRemove` reads it under `.leftovers` alone, so a
-            // clean without leftover rows must not pay for the walk. Nothing
-            // can install an app mid-clean that this pass would have to
-            // respect. `stubborn` is a subset of `unignoredChosen`, so the second
-            // and third passes are covered by the same test.
-            let hasLeftovers = unignoredChosen.contains { $0.category == .leftovers }
-            let installed = hasLeftovers ? Self.installedBundleIDs() : []
-            let ownership = hasLeftovers ? CleanerSupport.OwnershipIndex(installed: installed) : nil
+        Self.deletionQueue.async { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                guard self?.cleanToken == token, !cancellation.isCancelled else { return }
+                self?.activities?.update(.clean, .running)
+            }
+            let exclusions = CleanerIgnoreStore.DeletionCheck(ignoreStore)
+            let unignoredChosen = exclusions.paths().map {
+                Self.filterIgnoredItems(chosen, using: IgnoredMatcher(paths: $0))
+            } ?? []
+            let needsOwners = unignoredChosen.contains { $0.category == .leftovers || $0.category == .loginItems }
+            let ownership = needsOwners ? CleanerSupport.OwnershipIndex(
+                installed: Self.installedBundleIDs(cancellation: cancellation)
+                    .union(Self.audioPluginBundleIDs(cancellation: cancellation))
+            ) : nil
             var outcomes: [CleanerSupport.RemovalOutcome] = []
-            // Each stubborn item keeps the reason it failed its first move,
-            // so the reason survives into `failedItems` if it stays behind.
-            var stubborn: [(item: Item, reason: String)] = []
             var failures: [FailedItem] = []
 
-            let running = Self.runningBundleIDs()
             var skippedBrowserNames: [String] = []
             var skippedBrowserKeys: Set<String> = []
-
-            for item in unignoredChosen where item.category == .browserCaches || item.category == .browserSiteData {
-                guard let key = item.browserKey, !skippedBrowserKeys.contains(key) else { continue }
-                if let def = BrowserJunk.definitions.first(where: { $0.id == key }) {
-                    let isRunning = def.bundleIDs.contains { running.contains($0) }
-                    if isRunning {
-                        skippedBrowserKeys.insert(key)
-                        let name = item.browserName ?? def.displayName
-                        if !skippedBrowserNames.contains(name) {
-                            skippedBrowserNames.append(name)
-                        }
-                    }
-                }
-            }
-
-            let activeChosen = unignoredChosen.filter { item in
-                if (item.category == .browserCaches || item.category == .browserSiteData),
-                   let key = item.browserKey,
-                   skippedBrowserKeys.contains(key) {
-                    return false
-                }
+            func skipRunningBrowser(_ browser: BrowserJunk.Definition) -> Bool {
+                if skippedBrowserKeys.contains(browser.id) { return true }
+                guard !Self.runningBundleIDs().isDisjoint(with: browser.bundleIDs) else { return false }
+                skippedBrowserKeys.insert(browser.id)
+                skippedBrowserNames.append(browser.displayName)
                 return true
             }
 
-            // Emptying the Trash MUST come first: the row means the Trash as
-            // it was scanned. Running it after the moves would silently wipe
-            // the very items this clean just made recoverable, which reads
-            // as "nothing ever went to the Trash".
-            if let trashRow = activeChosen.first(where: { $0.category == .trash }) {
-                let trashMatcher = IgnoredMatcher(paths: ignoreStore.pathSet())
+            // A previous recursive deletion may have delayed this pass after scan approval.
+            if let allowScheduledDeletion {
+                let approved = DispatchQueue.main.sync { !cancellation.isCancelled && allowScheduledDeletion() }
+                guard approved || cancellation.isCancelled else { return }
+            }
+            if !cancellation.isCancelled, let trashRow = unignoredChosen.first(where: { $0.category == .trash }),
+               let paths = exclusions.paths() {
+                let trashMatcher = IgnoredMatcher(paths: paths)
                 if !trashMatcher.contains(trashRow.url) {
                     let trashOutcomes = Self.emptyTrash(at: trashRow.url, scanned: trashRow.trashEntries,
-                                                        isCancelled: { cancellation.isCancelled },
+                                                        cancellation: cancellation,
+                                                        isCancelled: { cancellation.isCancelled || exclusions.failed },
                                                         shouldKeep: { url in
-                        IgnoredMatcher(paths: ignoreStore.pathSet()).contains(url, includingDescendants: true)
+                        guard let paths = exclusions.paths() else { return true }
+                        return IgnoredMatcher(paths: paths).contains(url, includingDescendants: true)
                     })
                     outcomes += trashOutcomes
                     // The Trash row has no item of its own, so its failures are
@@ -1043,11 +1131,12 @@ final class JunkCleaner: ObservableObject {
                 }
             }
 
-            for item in activeChosen where item.category != .trash {
+            for item in unignoredChosen where item.category != .trash {
                 // An abort stops before the next item.
-                guard !cancellation.isCancelled else { return }
+                guard !cancellation.isCancelled else { break }
                 // Second line of defense: skip ignored items without removing.
-                let liveMatcher = IgnoredMatcher(paths: ignoreStore.pathSet())
+                guard let currentPaths = exclusions.paths() else { break }
+                let liveMatcher = IgnoredMatcher(paths: currentPaths)
                 if liveMatcher.containsItemRoot(item) {
                     continue
                 }
@@ -1055,6 +1144,8 @@ final class JunkCleaner: ObservableObject {
                     continue
                 }
                 if item.category == .browserCaches || item.category == .browserSiteData {
+                    let browser = BrowserJunk.definitions.first { $0.id == item.browserKey }
+                    if let browser, skipRunningBrowser(browser) { continue }
                     let filteredItem: Item
                     if !item.browserTargets.isEmpty {
                         let allowedTargets = item.browserTargets.filter { !liveMatcher.contains($0.url, includingDescendants: true) }
@@ -1072,25 +1163,26 @@ final class JunkCleaner: ObservableObject {
                                                    failureReason: .safetyGuardRefused))
                         continue
                     }
-                    let browserOutcomes = Self.trashBrowserTargets(
+                    let browserOutcomes = Self.removeBrowserTargets(
                         filteredItem,
-                        trash: Self.trashRunner,
-                        shouldKeep: {
-                            cancellation.isCancelled
-                                || IgnoredMatcher(paths: ignoreStore.pathSet()).contains($0, includingDescendants: true)
+                        cancellation: cancellation,
+                        delete: Self.removalRunner,
+                        shouldKeep: { url in
+                            guard let paths = exclusions.paths() else { return true }
+                            return cancellation.isCancelled
+                                || (browser.map(skipRunningBrowser) ?? false)
+                                || IgnoredMatcher(paths: paths).contains(url, includingDescendants: true)
                         }
                     )
                     outcomes += browserOutcomes
                     if browserOutcomes.contains(.failed) {
                         failures.append(FailedItem(url: filteredItem.url, category: filteredItem.category,
-                                                   reason: "not fully moved to the Trash",
-                                                   failureReason: .trashIncomplete))
+                                                   reason: "incomplete removal",
+                                                   failureReason: .removalIncomplete))
                     }
                     continue
                 }
                 if item.category == .codingConversations {
-                    // A refusal by the safety guard is reported as a refusal;
-                    // only a move that started and failed is "not fully moved".
                     guard Self.mayRemove(item, ownership: ownership) else {
                         outcomes.append(.failed)
                         failures.append(FailedItem(url: item.url, category: item.category,
@@ -1098,12 +1190,17 @@ final class JunkCleaner: ObservableObject {
                                                    failureReason: .safetyGuardRefused))
                         continue
                     }
-                    let conversation = Self.trashConversation(item)
+                    let conversation = Self.removeConversation(item, cancellation: cancellation) {
+                        guard let paths = exclusions.paths() else { return true }
+                        let current = IgnoredMatcher(paths: paths)
+                        return current.containsItemRoot(item)
+                            || (item.companion.map { current.contains($0, includingDescendants: true) } ?? false)
+                    }
                     outcomes += conversation
                     if conversation.contains(.failed) {
                         failures.append(FailedItem(url: item.url, category: item.category,
-                                                   reason: "not fully moved to the Trash",
-                                                   failureReason: .trashIncomplete))
+                                                   reason: "incomplete removal",
+                                                   failureReason: .removalIncomplete))
                     }
                     continue
                 }
@@ -1115,8 +1212,9 @@ final class JunkCleaner: ObservableObject {
                     continue
                 }
                 if item.category == .loginItems {
-                    // Retire the job first so nothing keeps running from a
-                    // plist that is about to leave; then the regular move.
+                    // Re-read the job both before unloading and before permanent deletion.
+                    guard !cancellation.isCancelled, let paths = exclusions.paths() else { break }
+                    guard !IgnoredMatcher(paths: paths).containsItemRoot(item) else { continue }
                     Self.bootoutUserAgent(item.url)
                     guard Self.mayRemove(item, ownership: ownership) else {
                         outcomes.append(.failed)
@@ -1127,64 +1225,93 @@ final class JunkCleaner: ObservableObject {
                     }
                 }
                 do {
-                    try fm.trashItem(at: item.url, resultingItemURL: nil)
-                    outcomes.append(.movedToTrash(size: item.size))
-                } catch {
-                    stubborn.append((item, "could not be moved to the Trash: \(error.localizedDescription)"))
-                }
-            }
-
-            // Root owned files (system LaunchDaemons and friends) go through
-            // Finder, which shows the standard administrator prompt and moves
-            // them to the Trash exactly like a drag would. One batch, one
-            // prompt; a cancel leaves them in place and they count as failed.
-            if !escalate {
-                // Unattended pass: nobody can answer the prompt, so they
-                // stay put and count as failed.
-                outcomes += Array(repeating: CleanerSupport.RemovalOutcome.failed, count: stubborn.count)
-                failures += stubborn.map {
-                    FailedItem(url: $0.item.url, category: $0.item.category,
-                               reason: $0.reason, failureReason: .moveToTrashFailed)
-                }
-            } else if !stubborn.isEmpty {
-                // An aborted pass never starts the administrator step.
-                guard !cancellation.isCancelled else { return }
-                let escalateMatcher = IgnoredMatcher(paths: ignoreStore.pathSet())
-                let nonIgnoredStubborn = stubborn.filter { !escalateMatcher.containsItemRoot($0.item) }
-                let stillSafe = nonIgnoredStubborn.filter { Self.mayRemove($0.item, ownership: ownership) }
-                let refused = nonIgnoredStubborn.filter { entry in
-                    !stillSafe.contains(where: { $0.item.id == entry.item.id })
-                }
-                outcomes += Array(repeating: CleanerSupport.RemovalOutcome.failed, count: refused.count)
-                failures += refused.map {
-                    FailedItem(url: $0.item.url, category: $0.item.category,
-                               reason: "refused by the safety guard",
-                               failureReason: .safetyGuardRefused)
-                }
-                Self.trashViaFinder(stillSafe.map(\.item.url))
-                for entry in stillSafe {
-                    if UninstallerSupport.isConfirmedAbsent(at: entry.item.url) {
-                        outcomes.append(.movedToTrash(size: entry.item.size))
-                    } else {
-                        outcomes.append(.failed)
-                        failures.append(FailedItem(url: entry.item.url, category: entry.item.category,
-                                                   reason: "not removed by Finder",
-                                                   failureReason: .finderNotRemoved))
+                    if item.category == .caches {
+                        let path = item.url.standardizedFileURL.path
+                        let cacheOwners = BrowserJunk.definitions.filter { browser in
+                            browser.cacheRootSubpaths.contains { subpath in
+                                let root = NSHomeDirectory() + "/" + subpath
+                                return root == path || root.hasPrefix(path + "/") || path.hasPrefix(root + "/")
+                            }
+                        }
+                        if cacheOwners.contains(where: skipRunningBrowser) { continue }
                     }
+                    if automaticPass, item.category == .developer,
+                       item.url.path == NSHomeDirectory() + CleanerPolicy.derivedDataPath,
+                       Self.runningBundleIDs().contains(CleanerPolicy.xcodeBundleID) {
+                        outcomes.append(.failed)
+                        failures.append(FailedItem(url: item.url, category: item.category,
+                                                   reason: "Xcode is running", failureReason: .safetyGuardRefused))
+                        continue
+                    }
+                    guard let paths = exclusions.paths() else { break }
+                    let finalMatcher = IgnoredMatcher(paths: paths)
+                    guard !finalMatcher.containsItemRoot(item) else { continue }
+                    guard !cancellation.isCancelled else { break }
+                    try Self.removalRunner(item.url)
+                    outcomes.append(.removedPermanently(size: item.size))
+                } catch {
+                    outcomes.append(.failed)
+                    failures.append(FailedItem(url: item.url, category: item.category,
+                                               reason: error.localizedDescription, failureReason: .removalFailed))
                 }
             }
 
+            if exclusions.failed { outcomes.append(.failed) }
             let totals = CleanerSupport.removalTotals(outcomes)
             let removedCount = outcomes.reduce(0) { count, outcome in
                 if case .failed = outcome { return count }
                 return count + 1
             }
             let unremoved = failures
+            let interrupted = cancellation.isCancelled
             DispatchQueue.main.async { [weak self] in
                 // The token decides, not the phase: a clean that an abort ended
                 // must not land on a newer clean of this same instance.
-                guard let self, self.cleanToken == token, self.phase == .cleaning else { return }
+                guard let self else { return }
+                let current = self.cleanToken == token && self.phase == .cleaning
+                if interrupted || (cancellation.isCancelled && !current) {
+                    if current || self.interruptedCleanToken == token {
+                        self.interruptedCleanToken = nil
+                        let detail = FeatureStrings.cleanerManagement(L10n.shared.language).historySummary(
+                            removedCount: removedCount, movedBytes: nil, freedBytes: totals.freedPermanently,
+                            failedCount: totals.failed)
+                        self.activities?.update(.clean, removedCount > 0 ? .partial : .cancelled,
+                                                detail: removedCount > 0 ? detail : nil)
+                        if current {
+                            self.cleanCancellation = nil
+                            self.cleanStopRequested = removedCount > 0
+                            self.gate.release(self.passHolder)
+                            self.items = []
+                            self.failedItems = unremoved
+                            self.lastCleanRemovedCount = removedCount
+                            self.skippedBrowsers = skippedBrowserNames
+                            self.phase = removedCount > 0
+                                ? .done(freedPermanently: totals.freedPermanently, failed: totals.failed)
+                                : .idle
+                        }
+                    }
+                    guard removedCount > 0 else { return }
+                    let automatic = self.passHolder == .automatic
+                    self.historyStore.record(OperationHistoryEntry(
+                        module: .cleaner,
+                        title: automatic ? L10n.shared.s.cleanerScheduleTitle : L10n.shared.s.cleanerName,
+                        detail: L10n.shared.s.spaceInventoryPartialMark,
+                        freedBytes: totals.freedPermanently,
+                        removedCount: removedCount,
+                        failedCount: totals.failed,
+                        source: automatic ? "scheduled" : "manual"
+                    ))
+                    if automatic {
+                        JunkCleaner.shared.refreshHistory()
+                    } else {
+                        self.refreshHistory()
+                    }
+                    return
+                }
+                guard current else { return }
+                if exclusions.failed { self.ignoreListUnavailable = true }
                 self.skippedBrowsers = skippedBrowserNames
+                self.cleanStopRequested = false
                 self.cleanCancellation = nil
                 self.failedItems = unremoved
                 self.items = []
@@ -1194,7 +1321,6 @@ final class JunkCleaner: ObservableObject {
                     let entry = OperationHistoryEntry(
                         module: .cleaner,
                         title: L10n.shared.s.cleanerName,
-                        movedBytes: totals.movedToTrash,
                         freedBytes: totals.freedPermanently,
                         removedCount: removedCount,
                         failedCount: totals.failed,
@@ -1203,8 +1329,10 @@ final class JunkCleaner: ObservableObject {
                     self.historyStore.record(entry)
                     self.recentHistory = self.historyStore.entries(for: .cleaner)
                 }
-                self.phase = .done(movedToTrash: totals.movedToTrash,
-                                   freedPermanently: totals.freedPermanently,
+                let incomplete = totals.failed > 0 || !skippedBrowserNames.isEmpty
+                self.activities?.update(.clean, incomplete ? (removedCount > 0 ? .partial : .failed) : .completed,
+                                        detail: ByteCountFormatter.string(fromByteCount: totals.freedPermanently, countStyle: .file))
+                self.phase = .done(freedPermanently: totals.freedPermanently,
                                    failed: totals.failed)
             }
         }
@@ -1269,7 +1397,12 @@ final class JunkCleaner: ObservableObject {
             let isUnderAllowedRoot = allowedRoots.contains { root in
                 CleanerSupport.isDirectChild(url, of: URL(fileURLWithPath: root, isDirectory: true))
             }
-            guard isUnderAllowedRoot, url.pathExtension.lowercased() == "plist" else { return false }
+            guard isUnderAllowedRoot, url.pathExtension.lowercased() == "plist",
+                  let plist = NSDictionary(contentsOfFile: path) as? [String: Any],
+                  let label = plist["Label"] as? String, label == item.detail,
+                  isOrphanedLaunchPlist(plist, label: label),
+                  !hasLivingOwner(label, ownership: ownership),
+                  !runningBundleIDs().contains(label) else { return false }
 
         case .packageCaches:
             guard CleanerPolicy.isPackageCacheRemovalAllowed(url, home: home) else { return false }
@@ -1324,9 +1457,10 @@ final class JunkCleaner: ObservableObject {
         return url.pathComponents.count >= 4
     }
 
-    /// Moves each validated browser target to the Trash using the provided closure.
-    static func trashBrowserTargets(_ item: Item,
-                                    trash: (URL) throws -> Void = JunkCleaner.trashRunner,
+    /// Deletes each validated browser target using the provided closure.
+    static func removeBrowserTargets(_ item: Item,
+                                    cancellation: CleanerSupport.ScanCancellation? = nil,
+                                    delete: (URL) throws -> Void = JunkCleaner.removalRunner,
                                     shouldKeep: (URL) -> Bool = { _ in false }) -> [CleanerSupport.RemovalOutcome] {
         guard mayRemove(item) else { return [.failed] }
         let fm = FileManager.default
@@ -1337,8 +1471,7 @@ final class JunkCleaner: ObservableObject {
             guard !shouldKeep(targetURL), fm.fileExists(atPath: targetURL.path) else {
                 continue
             }
-            let size = directorySize(of: targetURL, fm: fm)
-            guard !shouldKeep(targetURL) else { continue }
+            let size = directorySize(of: targetURL, fm: fm, cancellation: cancellation)
             guard let expected = target.identity,
                   let physical = UninstallerSupport.physicalRemovalURL(targetURL),
                   UninstallerSupport.resolvedExistingPath(physical.path) == physical.path,
@@ -1347,8 +1480,9 @@ final class JunkCleaner: ObservableObject {
                 continue
             }
             do {
-                try trash(targetURL)
-                outcomes.append(.movedToTrash(size: size))
+                guard !shouldKeep(targetURL), cancellation?.isCancelled != true else { continue }
+                try delete(targetURL)
+                outcomes.append(.removedPermanently(size: size))
             } catch {
                 outcomes.append(.failed)
             }
@@ -1356,62 +1490,47 @@ final class JunkCleaner: ObservableObject {
         return outcomes
     }
 
-    /// A conversation leaves as a pair: its folder first, then its transcript.
-    /// Each part is counted at the size it had when it moved, so a pair that
-    /// only half moved reports exactly that half. Nothing is deleted in place.
-    private static func trashConversation(_ item: Item) -> [CleanerSupport.RemovalOutcome] {
-        guard mayRemove(item) else { return [.failed] }
-        let fm = FileManager.default
+    private static func removeConversation(_ item: Item, cancellation: CleanerSupport.ScanCancellation,
+                                           shouldKeep: () -> Bool) -> [CleanerSupport.RemovalOutcome] {
+        let folderSize = item.companion.map { directorySize(of: $0, fm: .default, cancellation: cancellation) } ?? 0
+        guard !cancellation.isCancelled else { return [] }
+        let days = codingConversationSearchDays(attended: true)
+        let companionURL = item.url.deletingPathExtension()
+        let uuid = companionURL.lastPathComponent.lowercased()
+        guard days > 0, let activity = item.conversationActivity,
+              activity <= Date().addingTimeInterval(-TimeInterval(days) * 86_400),
+              item.companion != nil || UninstallerSupport.isConfirmedAbsent(at: companionURL),
+              lastActivity(of: item.url, folder: item.companion) == activity,
+              let referenced = desktopReferencedConversations(home: NSHomeDirectory()),
+              !referenced.contains(uuid), mayRemove(item) else { return [.failed] }
+        guard !shouldKeep(), !cancellation.isCancelled else { return [] }
         var outcomes: [CleanerSupport.RemovalOutcome] = []
-        var trashedFolder: (original: URL, inTrash: URL)?
-        if let folder = item.companion {
-            let folderSize = directorySize(of: folder, fm: fm)
-            var resulting: NSURL?
-            do {
-                try fm.trashItem(at: folder, resultingItemURL: &resulting)
-            } catch {
-                return [.failed]
-            }
-            outcomes.append(.movedToTrash(size: folderSize))
-            if let inTrash = resulting as URL? {
-                trashedFolder = (folder, inTrash)
-            }
-        }
-        let transcriptSize = fileSize(item.url)
         do {
-            try fm.trashItem(at: item.url, resultingItemURL: nil)
-            outcomes.append(.movedToTrash(size: transcriptSize))
-        } catch {
-            // The pair moves together (DEC-020): a transcript that stays puts its
-            // folder back, so the conversation is whole on disk, not half in the
-            // Trash. Only a folder that cannot come back is reported as moved.
-            if let trashedFolder,
-               (try? fm.moveItem(at: trashedFolder.inTrash, to: trashedFolder.original)) != nil {
-                return [.failed]
+            if let folder = item.companion {
+                try removalRunner(folder)
+                outcomes.append(.removedPermanently(size: folderSize))
             }
+            guard let identity = item.fileIdentity,
+                  UninstallerSupport.fileIdentity(at: item.url) == identity,
+                  let modified = modificationDate(of: item.url), modified <= activity,
+                  UninstallerSupport.isConfirmedAbsent(at: companionURL) else {
+                return outcomes + [.failed]
+            }
+            if item.companion != nil {
+                guard let current = desktopReferencedConversations(home: NSHomeDirectory()),
+                      !current.contains(uuid) else { return outcomes + [.failed] }
+            }
+            let size = fileSize(item.url)
+            guard !shouldKeep(), !cancellation.isCancelled else { return outcomes }
+            try removalRunner(item.url)
+            outcomes.append(.removedPermanently(size: size))
+        } catch {
             outcomes.append(.failed)
         }
         return outcomes
     }
 
-    private static func trashViaFinder(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
-        guard AppleScriptRunner.consentToAutomate(bundleID: "com.apple.finder") else { return }
-        let targets = urls
-            .map { "set end of targets to POSIX file \(AppleScriptRunner.literal($0.path))" }
-            .joined(separator: "\n")
-        let source = """
-        set targets to {}
-        \(targets)
-        tell application "Finder" to delete targets
-        """
-        // The administrator prompt can wait for the user, so the limit is 120 seconds.
-        // An expired call leaves the result unknown, which is why callers verify with isConfirmedAbsent.
-        _ = AppleScriptRunner.run(source, timeout: 120)
-    }
-
-    /// Emptying the Trash is the one permanent action here, clearly labeled
-    /// in the interface. It removes only the entries of the Trash folder that
+    /// Remove only the entries of the Trash folder that
     /// the scan counted and that still carry the identity the scan saw,
     /// through FileManager; whatever arrived later stays. The system-wide
     /// command is not used, because it covers the Trash of every mounted
@@ -1420,6 +1539,7 @@ final class JunkCleaner: ObservableObject {
     static func emptyTrash(
         at trash: URL = URL(fileURLWithPath: NSHomeDirectory() + "/.Trash", isDirectory: true),
         scanned: [TrashEntry],
+        cancellation: CleanerSupport.ScanCancellation? = nil,
         isCancelled: () -> Bool = { false },
         shouldKeep: (URL) -> Bool = { _ in false }
     ) -> [CleanerSupport.RemovalOutcome] {
@@ -1442,8 +1562,9 @@ final class JunkCleaner: ObservableObject {
             guard let identity = scannedEntry.identity,
                   UninstallerSupport.fileIdentity(at: entry) == identity else { continue }
             // Measured before removal, so only bytes that are actually gone count.
-            let size = directorySize(of: entry, fm: fm)
+            let size = directorySize(of: entry, fm: fm, cancellation: cancellation)
             guard !shouldKeep(entry), UninstallerSupport.fileIdentity(at: entry) == identity else { continue }
+            guard !isCancelled() else { break }
             do {
                 try fm.removeItem(at: entry)
                 outcomes.append(.removedPermanently(size: size))
@@ -1454,7 +1575,7 @@ final class JunkCleaner: ObservableObject {
         return outcomes
     }
 
-    /// Unloads a user launch agent before its plist is trashed, so the job
+    /// Unloads a user launch agent before its plist is deleted, so the job
     /// does not keep running until logout. Best effort: a plist that was
     /// never loaded simply makes launchctl exit nonzero, which is fine.
     /// Only the GUI domain of the current user is addressed, never `system/`.
@@ -1812,6 +1933,16 @@ final class JunkCleaner: ObservableObject {
         return CleanerSupport.leftoverOwnerIdentifier(fromEntryName: owner)
     }
 
+    private static func isOrphanedLaunchPlist(_ plist: [String: Any], label: String) -> Bool {
+        CleanerSupport.launchPlistIsRemovableOrphan(
+            label: label,
+            executables: CleanerSupport.executablePaths(inLaunchPlist: plist),
+            executableExists: { path in
+                !path.hasPrefix("/") || path.hasPrefix("/Volumes/")
+                    || !UninstallerSupport.isConfirmedAbsent(at: URL(fileURLWithPath: path))
+            })
+    }
+
     /// Launch agents and daemons whose every referenced executable is gone
     /// and whose label has no living owner: the classic ghost that keeps a
     /// deleted app listed under Login Items and Extensions.
@@ -1831,25 +1962,18 @@ final class JunkCleaner: ObservableObject {
                 guard cancellation?.isCancelled != true else { return [] }
                 guard let plist = NSDictionary(contentsOfFile: url.path) as? [String: Any] else { continue }
                 guard cancellation?.isCancelled != true else { return [] }
-                let label = plist["Label"] as? String
-                let executables = CleanerSupport.executablePaths(inLaunchPlist: plist)
-                guard CleanerSupport.launchPlistIsRemovableOrphan(
-                    label: label,
-                    executables: executables,
-                    // A missing binary on an external volume is inconclusive
-                    // (the volume may just be unmounted), so it counts as
-                    // present and the plist is left alone.
-                    executableExists: { $0.hasPrefix("/Volumes/") || fm.fileExists(atPath: $0) }) else { continue }
+                guard let label = plist["Label"] as? String, !label.isEmpty,
+                      isOrphanedLaunchPlist(plist, label: label) else { continue }
                 // Second signal: the label itself must not belong to anything
                 // installed either (a moved binary is not an uninstalled app).
                 guard cancellation?.isCancelled != true else { return [] }
-                if let label, ownership.hasLivingOwner(label, isRegistered: {
+                if ownership.hasLivingOwner(label, isRegistered: {
                     NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil
                 }) { continue }
                 guard cancellation?.isCancelled != true else { return [] }
                 found.append(Item(url: url, category: .loginItems,
                                   size: directorySize(of: url, fm: fm),
-                                  detail: label ?? entry,
+                                  detail: label,
                                   recommended: CleanerPolicy.precheckLoginItems))
             }
         }
@@ -2035,7 +2159,7 @@ final class JunkCleaner: ObservableObject {
                 let size = fileSize(transcript) + (companion.map { Self.directorySize(of: $0, fm: fm) } ?? 0)
                 found.append(Item(url: transcript, category: .codingConversations, size: size,
                                   detail: project, recommended: CleanerPolicy.precheckCodingConversations,
-                                  companion: companion))
+                                  companion: companion, conversationActivity: activity))
             }
         }
         return sorted(found)
@@ -2047,7 +2171,8 @@ final class JunkCleaner: ObservableObject {
     private static func lastActivity(of transcript: URL, folder: URL?) -> Date? {
         guard let transcriptDate = modificationDate(of: transcript) else { return nil }
         guard let folder else { return transcriptDate }
-        var newest = transcriptDate
+        guard let folderDate = modificationDate(of: folder) else { return nil }
+        var newest = max(transcriptDate, folderDate)
         var unreadable = false
         guard let enumerator = FileManager.default.enumerator(
             at: folder, includingPropertiesForKeys: [.contentModificationDateKey], options: [],
@@ -2063,7 +2188,7 @@ final class JunkCleaner: ObservableObject {
     }
 
     private static func modificationDate(of url: URL) -> Date? {
-        try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
     }
 
     /// Session ids the Claude desktop app still references, read only for
@@ -2074,7 +2199,9 @@ final class JunkCleaner: ObservableObject {
         let fm = FileManager.default
         let rootPath = home + "/Library/Application Support/Claude/claude-code-sessions"
         var isDirectory: ObjCBool = false
-        guard fm.fileExists(atPath: rootPath, isDirectory: &isDirectory) else { return [] }
+        guard fm.fileExists(atPath: rootPath, isDirectory: &isDirectory) else {
+            return UninstallerSupport.isConfirmedAbsent(at: URL(fileURLWithPath: rootPath)) ? [] : nil
+        }
         guard isDirectory.boolValue else { return nil }
         var unreadable = false
         guard let enumerator = fm.enumerator(
@@ -2091,9 +2218,9 @@ final class JunkCleaner: ObservableObject {
                 let remainder = String(name.dropFirst("deleted_".count))
                 let uuid = URL(fileURLWithPath: remainder).deletingPathExtension().lastPathComponent
                 if CleanerSupport.isUUIDName(uuid) { referenced.insert(uuid.lowercased()) }
-            } else if name.hasPrefix("local_"), name.hasSuffix(".json"),
-                      (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
-                guard let data = try? Data(contentsOf: url),
+            } else if name.hasPrefix("local_"), name.hasSuffix(".json") {
+                guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+                      let data = try? Data(contentsOf: url),
                       let session = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
                 else { return nil }
                 if let raw = session["cliSessionId"] {
@@ -2279,6 +2406,11 @@ final class JunkCleaner: ObservableObject {
                 && CleanerIgnoreStore.isCaseInsensitive(at: physical)
         }
 
+        func containsModel(_ item: LocalModelItem) -> Bool {
+            contains(item.url, includingDescendants: true)
+                || item.blobIdentities.keys.contains { contains(URL(fileURLWithPath: $0)) }
+        }
+
         func containsItemRoot(_ item: Item) -> Bool {
             contains(item.url, includingDescendants: item.browserTargets.isEmpty && item.category != .trash)
         }
@@ -2302,11 +2434,27 @@ final class JunkCleaner: ObservableObject {
         }
     }
 
+    private static func visibleModels(_ models: [LocalModelItem], ignoring paths: Set<String>) -> [LocalModelItem] {
+        guard !paths.isEmpty else { return models }
+        let matcher = IgnoredMatcher(paths: paths)
+        let hidden = models.filter(matcher.containsModel)
+        guard !hidden.isEmpty else { return models }
+        let hiddenIDs = Set(hidden.map(\.id))
+        let retainedBlobs = Set(hidden.flatMap(\.ollamaBlobNames))
+        return models.compactMap { item in
+            guard !hiddenIDs.contains(item.id) else { return nil }
+            var visible = item
+            visible.ollamaBlobSizes = item.ollamaBlobSizes.filter { !retainedBlobs.contains($0.key) }
+            return visible
+        }
+    }
+
     private func removeIgnoredInMemory(using ignored: Set<String>) {
         let matcher = IgnoredMatcher(paths: ignored)
         guard !matcher.isEmpty else { return }
 
         items = Self.filterIgnoredItems(items, using: matcher)
+        localModels = Self.visibleModels(localModels, ignoring: ignored)
 
         if let current = largeFiles {
             let remainingCandidates = current.candidates.filter {

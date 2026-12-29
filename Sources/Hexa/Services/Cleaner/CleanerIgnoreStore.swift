@@ -18,6 +18,58 @@ final class CleanerIgnoreStore {
     private var loaded = false
     private var paths: [String] = []
     private var pathLookup: Set<String> = []
+    private var loadedVersion: FileVersion?
+
+    private struct FileVersion: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let seconds: time_t
+        let nanoseconds: Int
+
+        init(_ info: stat) {
+            device = info.st_dev
+            inode = info.st_ino
+            seconds = info.st_ctimespec.tv_sec
+            nanoseconds = info.st_ctimespec.tv_nsec
+        }
+    }
+
+    /// A batch starts on the serial deletion queue. Once a read fails, the
+    /// rest of this batch stays blocked even if the file is repaired.
+    final class DeletionCheck {
+        private let store: CleanerIgnoreStore
+        private let reserved = CleanerPolicy.reservedBrewCaches()
+        private(set) var failed: Bool
+
+        init(_ store: CleanerIgnoreStore) {
+            self.store = store
+            failed = !store.refresh()
+        }
+
+        func paths() -> Set<String>? {
+            guard !failed, let paths = store.pathsForDeletion() else {
+                failed = true
+                return nil
+            }
+            return paths.union(reserved)
+        }
+    }
+
+    /// Detect replacement and in-place changes without decoding the JSON
+    /// for each file in a large batch.
+    private func pathsForDeletion() -> Set<String>? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let url = targetFileURL else { return nil }
+        var info = stat()
+        if lstat(url.path, &info) == 0 {
+            if loadedVersion != FileVersion(info) { loaded = false }
+        } else {
+            guard errno == ENOENT, loadedVersion == nil else { return nil }
+        }
+        guard loadIfNeededLocked() else { return nil }
+        return pathLookup
+    }
 
     init(directoryURL: URL? = PrivateFileStore.containerURL,
          fileName: String = "cleaner-ignore-list.json") {
@@ -26,12 +78,19 @@ final class CleanerIgnoreStore {
     }
 
     /// Loads persisted ignore paths lazily on first access.
-    /// Absent or corrupted JSON degrades cleanly to an empty list without crashing;
-    /// symlink targets or directories are rejected.
+    /// A missing file is valid on a new installation. Never replace unreadable exclusions.
     @discardableResult
     func loadIfNeeded() -> Bool {
         lock.lock()
         defer { lock.unlock() }
+        return loadIfNeededLocked()
+    }
+
+    /// Revalidate the on-disk list before each scan or destructive batch.
+    func refresh() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        loaded = false
         return loadIfNeededLocked()
     }
 
@@ -41,6 +100,7 @@ final class CleanerIgnoreStore {
         guard let normalized = Self.normalizePath(path) else { return false }
         lock.lock()
         defer { lock.unlock() }
+        loaded = false
         guard loadIfNeededLocked() else { return false }
         if storedPath(matching: normalized) != nil {
             return true
@@ -70,6 +130,7 @@ final class CleanerIgnoreStore {
         guard let lexical = Self.canonicalPath(path) else { return false }
         lock.lock()
         defer { lock.unlock() }
+        loaded = false
         guard loadIfNeededLocked() else { return false }
         guard let normalized = storedPath(matching: lexical) ?? storedPath(matching: Self.resolvedPath(lexical))
         else { return false }
@@ -108,6 +169,7 @@ final class CleanerIgnoreStore {
     func clear() {
         lock.lock()
         defer { lock.unlock() }
+        loaded = false
         guard loadIfNeededLocked() else { return }
         let previousPaths = paths
         let previousLookup = pathLookup
@@ -283,51 +345,30 @@ final class CleanerIgnoreStore {
 
     private func loadIfNeededLocked() -> Bool {
         if loaded { return true }
-        guard let directoryURL, let fileURL = targetFileURL else {
-            paths = []
-            pathLookup = []
-            return false
-        }
-        guard UninstallerSupport.isSafeDirectoryLocation(directoryURL) else {
-            paths = []
-            pathLookup = []
-            return false
-        }
+        guard let directoryURL, let fileURL = targetFileURL,
+              UninstallerSupport.isSafeDirectoryLocation(directoryURL) else { return false }
 
-        var fileInfo = stat()
-        if lstat(fileURL.path, &fileInfo) != 0 {
-            guard errno == ENOENT else {
-                paths = []
-                pathLookup = []
-                return false
-            }
-            paths = []
-            pathLookup = []
+        var info = stat()
+        if lstat(fileURL.path, &info) != 0 {
+            guard errno == ENOENT, pathLookup.isEmpty else { return false }
+            loadedVersion = nil
             loaded = true
             return true
         }
 
-        guard Self.isSafeExistingRegularFile(fileURL) else {
-            paths = []
-            pathLookup = []
-            return false
+        guard Self.isSafeExistingRegularFile(fileURL),
+              let data = try? Data(contentsOf: fileURL),
+              let decoded = try? JSONDecoder().decode([String].self, from: data) else { return false }
+        var sanitized = Set<String>()
+        for entry in decoded {
+            guard let lexical = Self.canonicalPath(entry) else { return false }
+            sanitized.insert(Self.normalizePath(entry) ?? lexical)
         }
-
-        if let data = try? Data(contentsOf: fileURL),
-           let decoded = try? JSONDecoder().decode([String].self, from: data) {
-            var sanitized: Set<String> = []
-            for entry in decoded {
-                if let lexical = Self.canonicalPath(entry),
-                   let normalized = Self.normalizePath(entry) ?? (Self.isSymbolicLink(atPath: lexical) ? lexical : nil) {
-                    sanitized.insert(normalized)
-                }
-            }
-            pathLookup = sanitized
-            paths = Array(sanitized).sorted()
-        } else {
-            pathLookup = []
-            paths = []
-        }
+        var current = stat()
+        guard lstat(fileURL.path, &current) == 0, FileVersion(current) == FileVersion(info) else { return false }
+        loadedVersion = FileVersion(info)
+        pathLookup = sanitized
+        paths = Array(sanitized).sorted()
         loaded = true
         return true
     }

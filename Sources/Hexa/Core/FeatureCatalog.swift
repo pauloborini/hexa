@@ -230,9 +230,9 @@ extension AppFeature {
         // The end of a timed or battery-limited session is a notification.
         case .keepAwake: return [.accessibility, .notifications]
         case .brightness: return [.accessibility]
+        case .cleaner: return [.fullDiskAccess, .filesAndFolders, .notifications]
         // Finder moves the items the Trash call cannot; Terminal runs the brew
         // commands that ask for a password.
-        case .cleaner: return [.fullDiskAccess, .filesAndFolders, .notifications, .automationFinder]
         case .uninstaller: return [.fullDiskAccess, .automationFinder, .automationTerminal]
         case .appUpdates: return [.appManagement, .automationTerminal]
         case .mixer: return [.audioCapture, .accessibility]

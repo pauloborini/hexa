@@ -30,6 +30,7 @@ struct CleanerManagementFeatureStrings {
     let historyNoBytesLabel: String
     let ignoreListSectionTitle: String
     let ignoreListCaption: String
+    let ignoreListUnavailable: String
     let ignoreListEmpty: String
     let addItemsToIgnoreListButton: String
     let restoreItemButton: String
@@ -41,9 +42,8 @@ struct CleanerManagementFeatureStrings {
     func failureReasonText(for reason: JunkCleaner.FailureReason) -> String {
         switch reason {
         case .safetyGuardRefused: return failureReasonSafetyGuard
-        case .trashIncomplete: return failureReasonTrashIncomplete
-        case .moveToTrashFailed: return failureReasonMoveFailed
-        case .finderNotRemoved: return failureReasonFinderFailed
+        case .removalIncomplete: return failureReasonTrashIncomplete
+        case .removalFailed: return failureReasonUnknown
         case .trashEntriesFailed: return failureReasonTrashEntriesFailed
         case .ignored: return failureReasonIgnored
         case .unknown: return failureReasonUnknown
@@ -77,7 +77,7 @@ struct CleanerManagementFeatureStrings {
         }
         if freed > 0 {
             let sizeText = ByteCountFormatter.string(fromByteCount: freed, countStyle: .file)
-            parts.append(String(format: historyFreedFormat, sizeText))
+            parts.append(String(format: historyFreedFormat, "≈ " + sizeText))
         }
         if parts.isEmpty {
             parts.append(historyNoBytesLabel)
@@ -120,7 +120,7 @@ extension CleanerManagementFeatureStrings {
         failuresMoreFormat: "Show %d more",
         failuresShowLess: "Show fewer",
         failureReasonSafetyGuard: "Protected by safety guard",
-        failureReasonTrashIncomplete: "Only partially moved to the Trash",
+        failureReasonTrashIncomplete: "Some items could not be deleted.",
         failureReasonMoveFailed: "Could not be moved to the Trash",
         failureReasonFinderFailed: "Finder could not remove this item",
         failureReasonTrashEntriesFailed: "Some Trash entries could not be removed",
@@ -140,6 +140,7 @@ extension CleanerManagementFeatureStrings {
         historyNoBytesLabel: "No bytes moved",
         ignoreListSectionTitle: "Ignore list",
         ignoreListCaption: "Items ignored from the Cleaner or Large Files are skipped in future scans until you restore them here.",
+        ignoreListUnavailable: "The ignore list could not be read. Deletion is paused until the list can be read again.",
         ignoreListEmpty: "No ignored items",
         addItemsToIgnoreListButton: "Add items",
         restoreItemButton: "Restore",
@@ -154,7 +155,7 @@ extension CleanerManagementFeatureStrings {
         failuresMoreFormat: "Mostrar mais %d",
         failuresShowLess: "Mostrar menos",
         failureReasonSafetyGuard: "Protegido pela trava de segurança",
-        failureReasonTrashIncomplete: "Movido apenas parcialmente para a Lixeira",
+        failureReasonTrashIncomplete: "Não foi possível apagar alguns itens.",
         failureReasonMoveFailed: "Não foi possível mover para a Lixeira",
         failureReasonFinderFailed: "O Finder não conseguiu remover este item",
         failureReasonTrashEntriesFailed: "Alguns itens da Lixeira não puderam ser removidos",
@@ -174,6 +175,7 @@ extension CleanerManagementFeatureStrings {
         historyNoBytesLabel: "Nenhum byte movido",
         ignoreListSectionTitle: "Lista de ignorados",
         ignoreListCaption: "Itens ignorados na Limpeza ou em Arquivos Grandes são pulados nas próximas varreduras até serem restaurados aqui.",
+        ignoreListUnavailable: "Não foi possível ler a lista de ignorados. As exclusões estão pausadas até que a lista possa ser lida novamente.",
         ignoreListEmpty: "Nenhum item ignorado",
         addItemsToIgnoreListButton: "Adicionar itens",
         restoreItemButton: "Restaurar",
@@ -188,7 +190,7 @@ extension CleanerManagementFeatureStrings {
         failuresMoreFormat: "Mostrar %d más",
         failuresShowLess: "Mostrar menos",
         failureReasonSafetyGuard: "Protegido por el filtro de seguridad",
-        failureReasonTrashIncomplete: "Movido solo parcialmente a la Papelera",
+        failureReasonTrashIncomplete: "No se pudieron eliminar algunos elementos.",
         failureReasonMoveFailed: "No se pudo mover a la Papelera",
         failureReasonFinderFailed: "Finder no pudo eliminar este ítem",
         failureReasonTrashEntriesFailed: "Algunos elementos de la Papelera no se pudieron eliminar",
@@ -208,6 +210,7 @@ extension CleanerManagementFeatureStrings {
         historyNoBytesLabel: "Sin bytes movidos",
         ignoreListSectionTitle: "Lista de ignorados",
         ignoreListCaption: "Los ítems ignorados desde Limpieza o Archivos Grandes se omiten en futuros análisis hasta que los restaures aquí.",
+        ignoreListUnavailable: "No se pudo leer la lista de exclusiones. La eliminación queda en pausa hasta que pueda leerse de nuevo.",
         ignoreListEmpty: "No hay ítems ignorados",
         addItemsToIgnoreListButton: "Agregar elementos",
         restoreItemButton: "Restaurar",
@@ -222,7 +225,7 @@ extension CleanerManagementFeatureStrings {
         failuresMoreFormat: "Afficher %d de plus",
         failuresShowLess: "Afficher moins",
         failureReasonSafetyGuard: "Protégé par le garde-fou de sécurité",
-        failureReasonTrashIncomplete: "Déplacé seulement en partie vers la corbeille",
+        failureReasonTrashIncomplete: "Certains éléments n’ont pas pu être supprimés.",
         failureReasonMoveFailed: "Impossible de déplacer vers la corbeille",
         failureReasonFinderFailed: "Le Finder n’a pas pu supprimer cet élément",
         failureReasonTrashEntriesFailed: "Certains éléments de la corbeille n’ont pas pu être supprimés",
@@ -242,6 +245,7 @@ extension CleanerManagementFeatureStrings {
         historyNoBytesLabel: "Aucun octet déplacé",
         ignoreListSectionTitle: "Liste d’exclusions",
         ignoreListCaption: "Les éléments ignorés depuis Nettoyage ou Fichiers volumineux sont exclus des prochaines analyses jusqu’à leur restauration ici.",
+        ignoreListUnavailable: "Impossible de lire la liste des exclusions. La suppression est suspendue jusqu’à ce que la liste soit de nouveau lisible.",
         ignoreListEmpty: "Aucun élément ignoré",
         addItemsToIgnoreListButton: "Ajouter des éléments",
         restoreItemButton: "Restaurer",
@@ -256,7 +260,7 @@ extension CleanerManagementFeatureStrings {
         failuresMoreFormat: "%d weitere anzeigen",
         failuresShowLess: "Weniger anzeigen",
         failureReasonSafetyGuard: "Durch Schutzsperre geschützt",
-        failureReasonTrashIncomplete: "Nur teilweise in den Papierkorb bewegt",
+        failureReasonTrashIncomplete: "Einige Objekte konnten nicht gelöscht werden.",
         failureReasonMoveFailed: "Konnte nicht in den Papierkorb bewegt werden",
         failureReasonFinderFailed: "Der Finder konnte dieses Objekt nicht entfernen",
         failureReasonTrashEntriesFailed: "Einige Papierkorb-Objekte konnten nicht entfernt werden",
@@ -276,6 +280,7 @@ extension CleanerManagementFeatureStrings {
         historyNoBytesLabel: "Keine Bytes bewegt",
         ignoreListSectionTitle: "Ignorierliste",
         ignoreListCaption: "Objekte, die unter „Aufräumen“ oder bei Großen Dateien ignoriert wurden, werden bei künftigen Scans übersprungen, bis du sie hier wiederherstellst.",
+        ignoreListUnavailable: "Die Ausnahmeliste konnte nicht gelesen werden. Das Löschen ist pausiert, bis die Liste wieder lesbar ist.",
         ignoreListEmpty: "Keine ignorierten Objekte",
         addItemsToIgnoreListButton: "Elemente hinzufügen",
         restoreItemButton: "Wiederherstellen",
@@ -290,7 +295,7 @@ extension CleanerManagementFeatureStrings {
         failuresMoreFormat: "Mostra altri %d",
         failuresShowLess: "Mostra meno",
         failureReasonSafetyGuard: "Protetto dal blocco di sicurezza",
-        failureReasonTrashIncomplete: "Spostato solo parzialmente nel Cestino",
+        failureReasonTrashIncomplete: "Impossibile eliminare alcuni elementi.",
         failureReasonMoveFailed: "Impossibile spostare nel Cestino",
         failureReasonFinderFailed: "Il Finder non è riuscito a rimuovere questo elemento",
         failureReasonTrashEntriesFailed: "Alcuni elementi del Cestino non sono stati rimossi",
@@ -310,6 +315,7 @@ extension CleanerManagementFeatureStrings {
         historyNoBytesLabel: "Nessun byte spostato",
         ignoreListSectionTitle: "Lista ignorati",
         ignoreListCaption: "Gli elementi ignorati da Pulizia o da File di grandi dimensioni vengono saltati nelle scansioni future finché non li ripristini qui.",
+        ignoreListUnavailable: "Impossibile leggere l’elenco delle esclusioni. L’eliminazione è sospesa finché l’elenco non sarà di nuovo leggibile.",
         ignoreListEmpty: "Nessun elemento ignorato",
         addItemsToIgnoreListButton: "Aggiungi elementi",
         restoreItemButton: "Ripristina",
@@ -324,7 +330,7 @@ extension CleanerManagementFeatureStrings {
         failuresMoreFormat: "%d tane daha göster",
         failuresShowLess: "Daha az göster",
         failureReasonSafetyGuard: "Güvenlik koruması tarafından engellendi",
-        failureReasonTrashIncomplete: "Çöp Sepeti’ne yalnızca kısmen taşındı",
+        failureReasonTrashIncomplete: "Bazı öğeler silinemedi.",
         failureReasonMoveFailed: "Çöp Sepeti’ne taşınamadı",
         failureReasonFinderFailed: "Finder bu öğeyi kaldıramadı",
         failureReasonTrashEntriesFailed: "Bazı Çöp Sepeti öğeleri kaldırılamadı",
@@ -344,6 +350,7 @@ extension CleanerManagementFeatureStrings {
         historyNoBytesLabel: "Taşınan bayt yok",
         ignoreListSectionTitle: "Yoksayılanlar listesi",
         ignoreListCaption: "Temizlik veya Büyük Dosyalar’dan yoksayılan öğeler, buradan geri yüklenene kadar gelecek taramalarda atlanır.",
+        ignoreListUnavailable: "Yoksayılanlar listesi okunamadı. Liste yeniden okunana kadar silme duraklatıldı.",
         ignoreListEmpty: "Yoksayılan öğe yok",
         addItemsToIgnoreListButton: "Öğe ekle",
         restoreItemButton: "Geri yükle",
@@ -358,7 +365,7 @@ extension CleanerManagementFeatureStrings {
         failuresMoreFormat: "Показать ещё %d",
         failuresShowLess: "Свернуть",
         failureReasonSafetyGuard: "Защищено проверкой безопасности",
-        failureReasonTrashIncomplete: "Перемещено в Корзину только частично",
+        failureReasonTrashIncomplete: "Не удалось удалить некоторые объекты.",
         failureReasonMoveFailed: "Не удалось переместить в Корзину",
         failureReasonFinderFailed: "Finder не смог удалить этот объект",
         failureReasonTrashEntriesFailed: "Некоторые объекты в Корзине не удалось удалить",
@@ -378,6 +385,7 @@ extension CleanerManagementFeatureStrings {
         historyNoBytesLabel: "0 байт перемещено",
         ignoreListSectionTitle: "Список исключений",
         ignoreListCaption: "Объекты, исключённые в Очистке или разделе больших файлов, пропускаются при следующих проверках, пока вы не восстановите их здесь.",
+        ignoreListUnavailable: "Не удалось прочитать список исключений. Удаление приостановлено до восстановления доступа к списку.",
         ignoreListEmpty: "Нет исключённых объектов",
         addItemsToIgnoreListButton: "Добавить элементы",
         restoreItemButton: "Восстановить",
@@ -392,7 +400,7 @@ extension CleanerManagementFeatureStrings {
         failuresMoreFormat: "Zobraziť ďalšie (%d)",
         failuresShowLess: "Zobraziť menej",
         failureReasonSafetyGuard: "Chránené bezpečnostnou kontrolou",
-        failureReasonTrashIncomplete: "Presunuté do Koša len čiastočne",
+        failureReasonTrashIncomplete: "Niektoré položky sa nepodarilo odstrániť.",
         failureReasonMoveFailed: "Nepodarilo sa presunúť do Koša",
         failureReasonFinderFailed: "Finder nedokázal odstrániť túto položku",
         failureReasonTrashEntriesFailed: "Niektoré položky z Koša sa nepodarilo odstrániť",
@@ -412,6 +420,7 @@ extension CleanerManagementFeatureStrings {
         historyNoBytesLabel: "Žiadne presunuté bajty",
         ignoreListSectionTitle: "Zoznam ignorovaných",
         ignoreListCaption: "Položky ignorované z Čistenia alebo Veľkých súborov sa pri ďalších kontrolách preskočia, kým ich tu neobnovíte.",
+        ignoreListUnavailable: "Zoznam výnimiek sa nepodarilo prečítať. Odstraňovanie je pozastavené, kým nebude zoznam znova čitateľný.",
         ignoreListEmpty: "Žiadne ignorované položky",
         addItemsToIgnoreListButton: "Pridať položky",
         restoreItemButton: "Obnoviť",
@@ -426,7 +435,7 @@ extension CleanerManagementFeatureStrings {
         failuresMoreFormat: "さらに %d 件を表示",
         failuresShowLess: "表示を減らす",
         failureReasonSafetyGuard: "安全ガードにより保護されています",
-        failureReasonTrashIncomplete: "一部のみゴミ箱に移動されました",
+        failureReasonTrashIncomplete: "一部の項目を削除できませんでした。",
         failureReasonMoveFailed: "ゴミ箱に移動できませんでした",
         failureReasonFinderFailed: "Finder でこの項目を削除できませんでした",
         failureReasonTrashEntriesFailed: "ゴミ箱内の一部の項目を削除できませんでした",
@@ -446,6 +455,7 @@ extension CleanerManagementFeatureStrings {
         historyNoBytesLabel: "移動サイズなし",
         ignoreListSectionTitle: "除外リスト",
         ignoreListCaption: "クリーンアップまたは大容量ファイルで除外した項目は、ここで復元するまで今後のスキャンでスキップされます。",
+        ignoreListUnavailable: "除外リストを読み込めません。再び読み込めるまで削除を一時停止します。",
         ignoreListEmpty: "除外中の項目はありません",
         addItemsToIgnoreListButton: "項目を追加",
         restoreItemButton: "復元",
@@ -460,7 +470,7 @@ extension CleanerManagementFeatureStrings {
         failuresMoreFormat: "%d개 더 보기",
         failuresShowLess: "간략히 보기",
         failureReasonSafetyGuard: "안전 보호 장치에 의해 차단됨",
-        failureReasonTrashIncomplete: "휴지통으로 일부만 이동됨",
+        failureReasonTrashIncomplete: "일부 항목을 삭제할 수 없습니다.",
         failureReasonMoveFailed: "휴지통으로 이동할 수 없음",
         failureReasonFinderFailed: "Finder에서 이 항목을 제거할 수 없음",
         failureReasonTrashEntriesFailed: "휴지통의 일부 항목을 제거할 수 없음",
@@ -480,6 +490,7 @@ extension CleanerManagementFeatureStrings {
         historyNoBytesLabel: "이동된 바이트 없음",
         ignoreListSectionTitle: "제외 목록",
         ignoreListCaption: "정리나 대용량 파일에서 제외한 항목은 여기에서 복원할 때까지 다음 스캔에서 건너뜁니다.",
+        ignoreListUnavailable: "제외 목록을 읽을 수 없습니다. 목록을 다시 읽을 수 있을 때까지 삭제가 중단됩니다.",
         ignoreListEmpty: "제외된 항목이 없습니다",
         addItemsToIgnoreListButton: "항목 추가",
         restoreItemButton: "복원",
@@ -494,7 +505,7 @@ extension CleanerManagementFeatureStrings {
         failuresMoreFormat: "Показати ще %d",
         failuresShowLess: "Згорнути",
         failureReasonSafetyGuard: "Захищено перевіркою безпеки",
-        failureReasonTrashIncomplete: "Переміщено в Смітник лише частково",
+        failureReasonTrashIncomplete: "Не вдалося видалити деякі елементи.",
         failureReasonMoveFailed: "Не вдалося перемістити в Смітник",
         failureReasonFinderFailed: "Finder не зміг видалити цей елемент",
         failureReasonTrashEntriesFailed: "Деякі елементи у Смітнику не вдалося видалити",
@@ -514,6 +525,7 @@ extension CleanerManagementFeatureStrings {
         historyNoBytesLabel: "0 байт переміщено",
         ignoreListSectionTitle: "Список винятків",
         ignoreListCaption: "Елементи, виключені в Очищенні або розділі великих файлів, пропускаються під час наступних перевірок, доки ви не відновите їх тут.",
+        ignoreListUnavailable: "Не вдалося прочитати список винятків. Видалення призупинено до відновлення доступу до списку.",
         ignoreListEmpty: "Немає виключених елементів",
         addItemsToIgnoreListButton: "Додати елементи",
         restoreItemButton: "Відновити",
@@ -528,7 +540,7 @@ extension CleanerManagementFeatureStrings {
         failuresMoreFormat: "展开其余 %d 项",
         failuresShowLess: "收起",
         failureReasonSafetyGuard: "受安全保护机制拦截",
-        failureReasonTrashIncomplete: "仅部分移到废纸篓",
+        failureReasonTrashIncomplete: "部分项目无法删除。",
         failureReasonMoveFailed: "无法移到废纸篓",
         failureReasonFinderFailed: "访达无法移除此项目",
         failureReasonTrashEntriesFailed: "废纸篓中的部分项目无法移除",
@@ -548,6 +560,7 @@ extension CleanerManagementFeatureStrings {
         historyNoBytesLabel: "未移动字节",
         ignoreListSectionTitle: "忽略列表",
         ignoreListCaption: "从“清理”或大文件中忽略的项目会在后续扫描中跳过，直到你在此恢复它们。",
+        ignoreListUnavailable: "无法读取忽略列表。删除操作已暂停，直到列表可再次读取。",
         ignoreListEmpty: "没有已忽略的项目",
         addItemsToIgnoreListButton: "添加项目",
         restoreItemButton: "恢复",
@@ -562,7 +575,7 @@ extension CleanerManagementFeatureStrings {
         failuresMoreFormat: "顯示其餘 %d 項",
         failuresShowLess: "收合",
         failureReasonSafetyGuard: "受安全保護機制攔截",
-        failureReasonTrashIncomplete: "僅部分移到垃圾桶",
+        failureReasonTrashIncomplete: "無法刪除部分項目。",
         failureReasonMoveFailed: "無法移到垃圾桶",
         failureReasonFinderFailed: "Finder 無法移除此項目",
         failureReasonTrashEntriesFailed: "垃圾桶中的部分項目無法移除",
@@ -582,6 +595,7 @@ extension CleanerManagementFeatureStrings {
         historyNoBytesLabel: "未移動位元組",
         ignoreListSectionTitle: "忽略清單",
         ignoreListCaption: "從「清理」或大型檔案中忽略的項目會在後續掃描中略過，直到你在這裡還原它們。",
+        ignoreListUnavailable: "無法讀取忽略清單。刪除操作已暫停，直到清單可再次讀取。",
         ignoreListEmpty: "沒有已忽略的項目",
         addItemsToIgnoreListButton: "添加項目",
         restoreItemButton: "還原",
@@ -596,7 +610,7 @@ extension CleanerManagementFeatureStrings {
         failuresMoreFormat: "顯示其餘 %d 項",
         failuresShowLess: "收起",
         failureReasonSafetyGuard: "受安全保護機制攔截",
-        failureReasonTrashIncomplete: "僅部分移至垃圾桶",
+        failureReasonTrashIncomplete: "部分項目無法刪除。",
         failureReasonMoveFailed: "無法移至垃圾桶",
         failureReasonFinderFailed: "Finder 無法移除此項目",
         failureReasonTrashEntriesFailed: "垃圾桶入面嘅部分項目無法移除",
@@ -616,6 +630,7 @@ extension CleanerManagementFeatureStrings {
         historyNoBytesLabel: "未移動位元組",
         ignoreListSectionTitle: "忽略清單",
         ignoreListCaption: "從「清理」或大型檔案忽略嘅項目會喺之後掃描中略過，直至你喺呢度還原佢哋。",
+        ignoreListUnavailable: "無法讀取忽略清單。刪除操作已暫停，直至可再次讀取清單。",
         ignoreListEmpty: "沒有已忽略嘅項目",
         addItemsToIgnoreListButton: "添加項目",
         restoreItemButton: "還原",

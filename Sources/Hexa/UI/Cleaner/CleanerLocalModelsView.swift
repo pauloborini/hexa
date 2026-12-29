@@ -3,7 +3,7 @@
 
 import SwiftUI
 
-/// Review and confirmed Trash removal view for local AI models in LM Studio,
+/// Review and confirmed deletion view for local AI models in LM Studio,
 /// Hugging Face, and Ollama. Discovered items start unchecked by default,
 /// running providers trigger strong warnings, and protected developer locations
 /// remain strictly read-only.
@@ -323,8 +323,8 @@ struct CleanerLocalModelsView: View {
         VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
             Text(String(
                 format: strings.localModelsResultMovedFormat,
-                result.movedCount,
-                Self.byteString(result.movedBytes)
+                result.deletedCount,
+                Self.byteString(result.deletedBytes)
             ))
             .font(.hexa(.body))
             .foregroundStyle(HexaTheme.fgPrimary)
@@ -337,7 +337,7 @@ struct CleanerLocalModelsView: View {
                 )
                 ForEach(result.failedItems) { failure in
                     let reason = strings.failureReasonText(for: failure.reason)
-                    let message = result.partiallyMovedIDs.contains(failure.item.id)
+                    let message = result.partiallyDeletedIDs.contains(failure.item.id)
                         ? String(format: strings.localModelsFailurePartialFormat, reason)
                         : reason
                     Text("\(failure.item.displayName): \(message)")

@@ -193,7 +193,7 @@ struct CleanerSpaceDrilldownView: View {
             }
         }
 
-        if snapshot.entries.isEmpty && !isComputing {
+        if snapshot.isEmpty && !snapshot.cancelled && !isComputing {
             emptyState
         } else if !snapshot.entries.isEmpty {
             HairlineDivider()

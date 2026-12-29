@@ -561,30 +561,21 @@ enum CleanerSupport {
         return now.timeIntervalSince(latest) >= TimeInterval(days) * 86_400
     }
 
-    /// How one removal ended, as the final screen accounts for it. The
-    /// mechanism that actually removed the bytes decides the bucket.
     enum RemovalOutcome: Equatable {
-        /// Moved to the Trash by trashItem or a Finder delete: the bytes stay
-        /// on disk until the Trash is emptied.
-        case movedToTrash(size: Int64)
-        /// Gone for good: the Trash was emptied.
+        /// Deleted directly, including reviewed Trash entries.
         case removedPermanently(size: Int64)
         /// No confirmed removal: enters no total.
         case failed
     }
 
     struct RemovalTotals: Equatable {
-        var movedToTrash: Int64 = 0
         var freedPermanently: Int64 = 0
         var failed = 0
     }
 
-    /// Splits one clean's outcomes into the three totals the final screen
-    /// reports. Only permanent removal counts as freed.
     static func removalTotals(_ outcomes: [RemovalOutcome]) -> RemovalTotals {
         outcomes.reduce(into: RemovalTotals()) { totals, outcome in
             switch outcome {
-            case let .movedToTrash(size): totals.movedToTrash += size
             case let .removedPermanently(size): totals.freedPermanently += size
             case .failed: totals.failed += 1
             }

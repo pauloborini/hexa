@@ -94,12 +94,13 @@ enum SettingsBackupSupport {
         DefaultsKey.launchAtLoginWanted,
         DefaultsKey.displaysSwitchedOff,
         DefaultsKey.displaysSwitchedOffFingerprints,
+        DefaultsKey.cleanerPermanentScheduleAccepted,
         DefaultsKey.cleanerLastAutoRun,
         // When the last check ran and what it found belong to one Mac.
         DefaultsKey.appUpdatesLastCheck,
         DefaultsKey.appUpdatesLastCount,
         DefaultsKey.appUpdatesNotifiedIDs,
-        DefaultsKey.cleanerLastAutoMovedToTrash,
+        DefaultsKey.cleanerLastAutoFreedBytes,
         DefaultsKey.cleanerLastAutoFailed,
         // A chosen folder is authority on one Mac, not portable configuration.
         // Restoring it elsewhere could search a different volume or trigger a

@@ -125,13 +125,14 @@ enum DefaultsKey {
     // healthily for a while, or when it is quit properly. Found still set at
     // the next start, it means the previous one died on the way up.
     static let startupDidNotFinish = "startupDidNotFinish"
+    static let cleanerPermanentScheduleAccepted = "cleanerPermanentScheduleAccepted"
     static let cleanerScheduleFrequency = "cleanerScheduleFrequency"    // off | daily | weekly
     static let cleanerScheduleHour = "cleanerScheduleHour"
     static let cleanerScheduleMinute = "cleanerScheduleMinute"
     static let cleanerScheduleWeekday = "cleanerScheduleWeekday"        // 1 Sunday ... 7 Saturday
     static let cleanerScheduleNotify = "cleanerScheduleNotify"
     static let cleanerLastAutoRun = "cleanerLastAutoRun"                // Double, epoch seconds
-    static let cleanerLastAutoMovedToTrash = "cleanerLastAutoMovedToTrash"  // Int bytes sent to the Trash
+    static let cleanerLastAutoFreedBytes = "cleanerLastAutoFreedBytes"  // Int bytes permanently deleted
     static let cleanerLastAutoFailed = "cleanerLastAutoFailed"          // Int items left in place
     static let cleanerScreenshotAgeDays = "cleanerScreenshotAgeDays"    // Int, 0 = off
     static let cleanerCodingConversationAgeDays = "cleanerCodingConversationAgeDays"  // Int, 0 = off
@@ -691,13 +692,14 @@ enum Defaults {
         DefaultsKey.keyboardBrightnessShortcutsEnabled: false,
         DefaultsKey.keyboardBrightnessDecreaseShortcut: "option+command:27",
         DefaultsKey.keyboardBrightnessIncreaseShortcut: "option+command:24",
+        DefaultsKey.cleanerPermanentScheduleAccepted: false,
         DefaultsKey.cleanerScheduleFrequency: "off",
         DefaultsKey.cleanerScheduleHour: 9,
         DefaultsKey.cleanerScheduleMinute: 0,
         DefaultsKey.cleanerScheduleWeekday: 2,
         DefaultsKey.cleanerScheduleNotify: true,
         DefaultsKey.cleanerLastAutoRun: 0.0,
-        DefaultsKey.cleanerLastAutoMovedToTrash: 0,
+        DefaultsKey.cleanerLastAutoFreedBytes: 0,
         DefaultsKey.cleanerLastAutoFailed: 0,
         DefaultsKey.cleanerScreenshotAgeDays: CleanerPolicy.defaultScreenshotAgeDays,
         DefaultsKey.cleanerCodingConversationAgeDays: CleanerPolicy.defaultCodingConversationAgeDays,

@@ -4,8 +4,8 @@
 
 import Foundation
 
-/// Finds the large and old files of the user's own home folder and moves a
-/// confirmed selection to the Trash. Read only until the user confirms: the
+/// Finds the large and old files of the user's own home folder and deletes a
+/// confirmed selection. Read only until the user confirms: the
 /// search lists, it never removes, and nothing here runs on a timer.
 ///
 /// The rules, in order of importance:
@@ -223,7 +223,7 @@ enum LargeFiles {
 
     /// What happened to one item of a confirmed removal.
     enum Outcome: Equatable {
-        case movedToTrash(size: Int64)
+        case deleted(size: Int64)
         /// The item is no longer what the scan saw: left in place.
         case refused
         /// The move itself failed: left in place, reported, never counted as
@@ -231,7 +231,7 @@ enum LargeFiles {
         case failed
 
         var isFailure: Bool {
-            if case .movedToTrash = self { return false }
+            if case .deleted = self { return false }
             return true
         }
     }
@@ -248,7 +248,7 @@ enum LargeFiles {
         init(candidate: Candidate, outcome: Outcome) {
             id = candidate.id
             url = candidate.url
-            size = candidate.size
+            if case let .deleted(bytes) = outcome { size = bytes } else { size = candidate.size }
             self.outcome = outcome
         }
     }
@@ -447,8 +447,7 @@ enum LargeFiles {
 
     /// Walks `home` and lists the files and packages that meet both
     /// thresholds while skipping `ignoredPaths`. Only an explicit request calls
-    /// this: one walk per call, no timer and no polling. Every candidate goes to
-    /// `onProgress` as it is found, so the list fills in instead of waiting for
+    /// this. Intermediate snapshots are throttled so the list fills in before
     /// the end; once `cancellation` is cancelled the walk stops and returns what
     /// it found.
     static func search(home: String = NSHomeDirectory(),
@@ -491,6 +490,7 @@ enum LargeFiles {
                                 cancelled: false)
         }
 
+        var lastPublication: UInt64?
         for case let url as URL in enumerator {
             autoreleasepool { }
             if isCancelled() { break }
@@ -524,78 +524,100 @@ enum LargeFiles {
             guard thresholds.accepts(size: size, modified: modified) else { continue }
             candidates.append(Candidate(url: url, size: size, modified: modified,
                                         identity: identity, isPackage: isPackage))
-            onProgress?(snapshot())
+            let now = DispatchTime.now().uptimeNanoseconds
+            if let onProgress, lastPublication.map({ now - $0 >= 100_000_000 }) != false {
+                onProgress(snapshot())
+                lastPublication = now
+            }
         }
         return snapshot()
     }
 
     // MARK: - Removal
 
-    private static func validate(_ candidate: Candidate, home: String,
+    private static func validatedSize(_ candidate: Candidate, home: String,
                                  thresholds: Thresholds,
-                                 normalizedIgnored: NormalizedIgnoredPaths) -> Bool {
+                                 normalizedIgnored: NormalizedIgnoredPaths) -> Int64? {
         let homeURL = URL(fileURLWithPath: home, isDirectory: true).standardizedFileURL
         let url = candidate.url.standardizedFileURL
-        guard url.path.hasPrefix(homeURL.path + "/") else { return false }
+        guard url.path.hasPrefix(homeURL.path + "/") else { return nil }
         guard !isIgnored(url, normalized: normalizedIgnored, includingDescendants: candidate.isPackage),
               let physicalURL = UninstallerSupport.physicalRemovalURL(url),
               let physicalHome = UninstallerSupport.physicalRemovalURL(homeURL),
               physicalURL.path.hasPrefix(physicalHome.path + "/"),
               UninstallerSupport.resolvedExistingPath(physicalURL.path) == physicalURL.path,
               SpaceInventory.device(of: physicalURL) == SpaceInventory.device(of: physicalHome)
-        else { return false }
+        else { return nil }
         guard !UninstallerSupport.isSymbolicLink(url),
-              UninstallerSupport.fileIdentity(at: url) == candidate.identity else { return false }
+              UninstallerSupport.fileIdentity(at: url) == candidate.identity else { return nil }
         let values = try? url.resourceValues(forKeys: Set(resourceKeys))
-        guard exclusion(for: url, home: homeURL, values: values) == nil else { return false }
+        guard exclusion(for: url, home: homeURL, values: values) == nil else { return nil }
         let isPackage = values?.isPackage == true
         guard isPackage == candidate.isPackage,
               isPackage || values?.isRegularFile == true,
-              let modified = values?.contentModificationDate else { return false }
+              let modified = values?.contentModificationDate else { return nil }
         let size = isPackage
             ? JunkCleaner.directorySize(of: url, fm: .default)
             : Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0)
-        return thresholds.accepts(size: size, modified: modified)
+        guard thresholds.accepts(size: size, modified: modified),
+              UninstallerSupport.fileIdentity(at: url) == candidate.identity else { return nil }
+        if !isPackage {
+            var info = stat()
+            guard lstat(url.path, &info) == 0 else { return nil }
+            if info.st_nlink > 1 { return 0 }
+        }
+        return size
     }
 
     /// Whether the item is still exactly what the scan offered: inside the
     /// home, not ignored, not a link, still meeting both thresholds, still
     /// outside every exclusion and still carrying the identity the scan
     /// observed. This runs right before each move, so a file replaced in the
-    /// meantime is refused instead of trashed.
+    /// meantime is refused instead of deleted.
     static func validate(_ candidate: Candidate, home: String = NSHomeDirectory(),
                          thresholds: Thresholds,
                          ignoredPaths: Set<String> = []) -> Bool {
-        validate(candidate, home: home, thresholds: thresholds,
-                 normalizedIgnored: normalizedIgnoredPaths(ignoredPaths))
+        validatedSize(candidate, home: home, thresholds: thresholds,
+                 normalizedIgnored: normalizedIgnoredPaths(ignoredPaths)) != nil
     }
 
-    /// Moves the given items to the Trash through `trash`, one at a time, and
-    /// reports each one. Without a confirmation nothing moves at all. Every
-    /// item is revalidated first, so an ignored path, a link, a replaced file
-    /// or a file that no longer meets the thresholds is refused and reported
-    /// instead of moved. Nothing is deleted in place: the Trash is the only
-    /// destination.
-    static func trash(_ candidates: [Candidate],
+    /// Revalidate each confirmed candidate immediately before deleting it.
+    static func remove(_ candidates: [Candidate],
                       confirmed: Bool,
                       home: String = NSHomeDirectory(),
                       thresholds: Thresholds,
                       ignoredPaths: Set<String> = [],
-                      currentIgnoredPaths: (() -> Set<String>)? = nil,
-                      trash: (URL) throws -> Void) -> [RemovalReport] {
+                      currentIgnoredPaths: (() -> Set<String>?)? = nil,
+                      delete: (URL) throws -> Void) -> [RemovalReport] {
         guard confirmed else { return [] }
         let initialIgnored = normalizedIgnoredPaths(ignoredPaths)
         var reports: [RemovalReport] = []
         for candidate in candidates {
-            let normalizedIgnored = currentIgnoredPaths.map { normalizedIgnoredPaths($0()) } ?? initialIgnored
-            guard validate(candidate, home: home, thresholds: thresholds,
+            let normalizedIgnored: NormalizedIgnoredPaths
+            if let currentIgnoredPaths {
+                guard let paths = currentIgnoredPaths() else {
+                    reports.append(RemovalReport(candidate: candidate, outcome: .refused))
+                    continue
+                }
+                normalizedIgnored = normalizedIgnoredPaths(paths)
+            } else {
+                normalizedIgnored = initialIgnored
+            }
+            guard let size = validatedSize(candidate, home: home, thresholds: thresholds,
                            normalizedIgnored: normalizedIgnored) else {
                 reports.append(RemovalReport(candidate: candidate, outcome: .refused))
                 continue
             }
             do {
-                try trash(candidate.url)
-                reports.append(RemovalReport(candidate: candidate, outcome: .movedToTrash(size: candidate.size)))
+                if let currentIgnoredPaths {
+                    guard let paths = currentIgnoredPaths(),
+                          !isIgnored(candidate.url, ignoredPaths: paths, includingDescendants: candidate.isPackage) else {
+                        reports.append(RemovalReport(candidate: candidate, outcome: .refused))
+                        continue
+                    }
+                }
+                try delete(candidate.url)
+                reports.append(RemovalReport(candidate: candidate, outcome: .deleted(size: size)))
             } catch {
                 reports.append(RemovalReport(candidate: candidate, outcome: .failed))
             }
