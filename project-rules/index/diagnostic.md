@@ -4,7 +4,7 @@ Investigação e correção de bug: o critério é o que reproduz o defeito e o 
 
 ## Required
 
-1. `project-rules/rules/operational_rules.md` — gates de build/teste de cada mudança
+1. `project-rules/rules/operational_rules.md` — validação de escopo fechado
 
 ## On trigger
 

@@ -4,7 +4,7 @@ Views, painéis, layouts e componentes em `Sources/Hexa/UI/` (SwiftUI; AppKit pa
 
 ## Required
 
-1. `project-rules/rules/operational_rules.md` — gates de build de cada mudança
+1. `project-rules/rules/operational_rules.md` — validação de escopo fechado
 2. `project-rules/rules/design-system.md` — tokens, primitives e contraste (DEC-017); registro em `_app-vault/specs/design-system.md`
 
 ## On trigger

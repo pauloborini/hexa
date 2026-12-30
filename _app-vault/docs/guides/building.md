@@ -71,10 +71,13 @@ swift build
 swift build -c release
 ```
 
-### Executar a Suíte de Testes
+### Executar Testes
+Durante uma tarefa, rode só as classes ligadas ao que mudou:
 ```bash
-swift test
+swift test --filter 'hexaTests\.HomebrewParserTests/'
 ```
+
+A suíte completa (`swift test`) fica para os casos previstos em [`operational_rules.md`](../../../project-rules/rules/operational_rules.md).
 
 ---
 
@@ -189,4 +192,4 @@ build/hexa-probe.app/Contents/MacOS/Hexa --notch-presentation-test --media-layou
 - **Dependência de pacote única:** O Hexa declara só o Sparkle, para o atualizador próprio (DEC-045). Fontes e ícones embutidos e frameworks nativos da Apple seguem como padrão; evite introduzir outras dependências de pacotes de terceiros.
 - **Respeito ao Princípio On-Demand:** Qualquer nova função ou melhoria deve respeitar a DEC-002: painéis e scans só rodam quando abertos ou pedidos, sem polling, timers automáticos ou alertas em fundo, salvo as exceções nominadas na própria decisão.
 - **Privacidade Local-First:** Sem telemetria, análise, rastreamento ou conta de usuário (DEC-005).
-- **Validação antes de entregar:** `swift build` com todos os alvos compilando, `swift test` quando a mudança tocar código com testes e `git diff HEAD --check` sem erros.
+- **Validação antes de entregar:** só o que o diff pode quebrar, conforme [`operational_rules.md`](../../../project-rules/rules/operational_rules.md).

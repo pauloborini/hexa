@@ -84,7 +84,7 @@ Teste: toda linha alterada rastreia direto ao pedido do usuário.
 
 ### 4. Validação
 
-- Gates do stack, aplicados a cada mudança: normatizados em `project-rules/rules/operational_rules.md`.
+- Validação de escopo fechado, só o que o diff da tarefa pode quebrar: normatizada em `project-rules/rules/operational_rules.md`.
 - Fechar contra o critério definido em `### 3. Execução`, não contra impressão de pronto.
 
 ## Precedência interna

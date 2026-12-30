@@ -13,7 +13,7 @@ Git (index, stdin do push) e repassa o exit do runner.
 
 1. `secret-scan` — linhas adicionadas do diff staged. Respeita `HEXA_GATE_PATHS`.
 
-Commit local em segundos. Build e testes rodam no gate proporcional da sessão
+Commit local em segundos. Build e testes seguem a validação de escopo fechado
 (`project-rules/rules/operational_rules.md`).
 
 ## pre-push
