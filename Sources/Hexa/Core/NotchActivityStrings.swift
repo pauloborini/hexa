@@ -71,7 +71,7 @@ extension FeatureStrings {
             keepAwakeActivityHint: "A running session appears beside the camera with the time it has left, or ∞ when it has no end.")
         case .ptBR: return NotchActivityStrings(
             timer: "Temporizador",
-            timerDescription: "Temporizadores, cronômetro e sessões de foco no Dynamic Island.",
+            timerDescription: "Temporizadores, cronômetro e sessões de foco na Dynamic Island.",
             pomodoro: "Pomodoro",
             stopwatch: "Cronômetro",
             focus: "Foco",

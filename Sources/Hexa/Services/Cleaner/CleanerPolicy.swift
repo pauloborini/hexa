@@ -10,6 +10,16 @@ import Foundation
 /// data is cheap; anything based on guessing starts unchecked and waits for
 /// the user's eye.
 enum CleanerPolicy {
+    // Consultar somente na fila de trabalho. A primeira leitura pode iniciar o shell de login.
+    static func reservedBrewCaches() -> Set<String> {
+        guard HomebrewCommandBuilder.trustedBrewPath() != nil,
+              let raw = HomebrewEnvironment.forBrew["HOMEBREW_CACHE"], !raw.isEmpty else { return [] }
+        let expanded = (raw as NSString).expandingTildeInPath
+        guard expanded.hasPrefix("/") else { return [] }
+        let path = URL(fileURLWithPath: expanded).standardizedFileURL.path
+        return [path, CleanerIgnoreStore.resolvedPath(path)]
+    }
+
     /// Leftovers are an educated guess against the installed apps oracle, so
     /// they start unchecked and the interface explains what they are.
     static let precheckLeftovers = false
@@ -196,7 +206,8 @@ enum CleanerPolicy {
         let lowered = name.lowercased()
         // A localization name is not evidence of disposable data. Keep the
         // leftover exclusion when the same entry is visited as caches or logs.
-        if lowered.hasSuffix(".localized") { return true }
+        // Apenas a manutenção do Homebrew coordena o cache com instalações e atualizações.
+        if lowered == "homebrew" || lowered.hasSuffix(".localized") { return true }
         return hiddenCachePrefixes.contains { lowered.hasPrefix($0.lowercased()) }
     }
 
@@ -205,7 +216,7 @@ enum CleanerPolicy {
     /// names cannot be attributed (some are the system's own, like the maps
     /// tile cache).
     private static let safePlainNameCaches: Set<String> = [
-        "homebrew", "pip", "node-gyp", "yarn", "npm", "google",
+        "pip", "node-gyp", "yarn", "npm", "google",
         "electron", "cypress", "typescript", "puppeteer",
     ]
 

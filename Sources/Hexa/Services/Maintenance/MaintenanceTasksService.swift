@@ -54,7 +54,9 @@ enum MaintenanceTaskID: String, CaseIterable, Identifiable {
 
 enum MaintenanceTaskStatus: Equatable {
     case idle
+    case queued
     case running
+    case unmeasured
     case success
     case failure
     case cancelled
@@ -66,7 +68,9 @@ extension MaintenanceTaskStatus {
     var historyOutcomeString: String {
         switch self {
         case .idle: return "idle"
+        case .queued: return "queued"
         case .running: return "running"
+        case .unmeasured: return "unmeasured"
         case .success: return "success"
         case .failure: return "failure"
         case .cancelled: return "cancelled"
@@ -77,7 +81,9 @@ extension MaintenanceTaskStatus {
     init?(historyOutcomeString: String?) {
         switch historyOutcomeString {
         case "idle": self = .idle
+        case "queued": self = .queued
         case "running": self = .running
+        case "unmeasured": self = .unmeasured
         case "success": self = .success
         case "failure": self = .failure
         case "cancelled": self = .cancelled
@@ -107,7 +113,6 @@ struct MaintenanceTaskItem: Identifiable {
     let id: MaintenanceTaskID
     var isSelected: Bool = true
     var status: MaintenanceTaskStatus = .idle
-    var detail: String?
     var lastRunAt: Date? = nil
     var lastRunOutcome: MaintenanceTaskStatus? = nil
     var removedSnapshotsCount: Int? = nil
@@ -117,26 +122,28 @@ struct MaintenanceTaskItem: Identifiable {
 /// Serviço de tarefas de manutenção do sistema.
 /// Execução estritamente sob demanda (DEC-002), disparada pelo usuário.
 final class MaintenanceTasksService: ObservableObject {
-    static let shared = MaintenanceTasksService()
+    static let shared = MaintenanceTasksService(activities: .shared)
 
     @Published private(set) var items: [MaintenanceTaskItem] = []
     @Published private(set) var isRunning = false
     /// Snapshots locais do Time Machine em `/`, o único espaço que a tarefa
     /// remove; nil enquanto não medido ou quando a leitura falha.
     @Published private(set) var localSnapshotCount: Int?
-    /// Leitura dos snapshots em andamento; a linha mostra espera só enquanto não há contagem.
+    /// Mantém a análise pendente até a consulta dos snapshots terminar.
     @Published private(set) var isReadingLocalSnapshots = false
+    /// Início da última reanálise solicitada pelo usuário.
     @Published private(set) var lastAnalysis: Date?
     /// Lote em andamento e pedido de parada; a parada vale entre tarefas.
     @Published private(set) var isRunningBatch = false
     @Published private(set) var stopRequested = false
     let historyStore: OperationHistoryStore
-    private let stopLock = NSLock()
-    private var stopFlag = false
 
     private let workQueue = DispatchQueue(label: "com.hexa.maintenanceTasks", qos: .userInitiated)
 
-    init(historyStore: OperationHistoryStore = .shared) {
+    private let activities: ActivityCenter?
+
+    init(historyStore: OperationHistoryStore = .shared, activities: ActivityCenter? = nil) {
+        self.activities = activities
         self.historyStore = historyStore
         resetItems()
     }
@@ -146,12 +153,13 @@ final class MaintenanceTasksService: ObservableObject {
         guard !isRunning else { return }
         resetItems()
         refreshHistory()
+        activities?.start(.analysis)
         refreshLocalSnapshots()
         lastAnalysis = Date()
     }
 
     func resetItems() {
-        let hasBrew = HomebrewManager.shared.brewPath != nil
+        let hasBrew = HomebrewCommandBuilder.trustedBrewPath() != nil
         var tasks: [MaintenanceTaskID] = [
             .flushDNS,
             .freePurgeable,
@@ -162,15 +170,7 @@ final class MaintenanceTasksService: ObservableObject {
         if hasBrew {
             tasks.append(.cleanupHomebrew)
         }
-        // A reanalysis keeps the snapshot count on screen until the new reading lands.
-        let previousDetail = items.first(where: { $0.id == .freePurgeable })?.detail
-        items = tasks.map { id in
-            MaintenanceTaskItem(
-                id: id,
-                isSelected: !id.isDestructive,
-                detail: id == .freePurgeable ? previousDetail : nil
-            )
-        }
+        items = tasks.map { MaintenanceTaskItem(id: $0, isSelected: !$0.isDestructive) }
     }
 
     /// Atualiza os metadados da última execução a partir do histórico local (DEC-002, DEC-051).
@@ -199,150 +199,105 @@ final class MaintenanceTasksService: ObservableObject {
     /// Conta sob demanda os snapshots locais que "Liberar espaço purgável"
     /// remove. O restante do purgável o macOS libera sozinho e fica fora.
     func refreshLocalSnapshots() {
-        // Also reached from the background run of a purge: publish on the main queue.
-        DispatchQueue.main.async { [weak self] in self?.isReadingLocalSnapshots = true }
+        guard !isReadingLocalSnapshots else { return }
+        isReadingLocalSnapshots = true
         workQueue.async { [weak self] in
-            let count = Self.currentLocalSnapshotCount()
+            let count = Self.currentLocalSnapshots()?.count
             DispatchQueue.main.async {
-                self?.isReadingLocalSnapshots = false
                 self?.localSnapshotCount = count
-                if let index = self?.items.firstIndex(where: { $0.id == .freePurgeable }) {
-                    let strings = FeatureStrings.maintenanceTasks(L10n.shared.language)
-                    self?.items[index].detail = count.map {
-                        $0 == 0 ? strings.noLocalSnapshots : String(format: strings.localSnapshotsFormat, $0)
-                    }
-                }
+                self?.isReadingLocalSnapshots = false
+                self?.activities?.update(.analysis, count == nil ? .failed : .completed)
             }
         }
     }
 
-    private static func currentLocalSnapshotCount() -> Int? {
-        let result = Shell.run("/usr/bin/tmutil", ["listlocalsnapshots", "/"], timeout: 10)
-        guard result.status == 0 else { return nil }
-        return localSnapshotCount(inListing: result.output)
+    private static func currentLocalSnapshots() -> Set<String>? {
+        let limit = 4 * 1024 * 1024
+        var environment = ProcessInfo.processInfo.environment
+        environment["LC_ALL"] = "C"
+        let result = BoundedProcessRunner.run("/usr/bin/tmutil", ["listlocalsnapshots", "/"],
+                                              timeout: 10, maxOutputBytes: limit, environment: environment)
+        guard result.status == 0, result.output.count < limit,
+              let output = String(data: result.output, encoding: .utf8) else { return nil }
+        return localSnapshotIDs(inListing: output)
     }
 
-    /// `tmutil listlocalsnapshots /` imprime um cabeçalho e uma linha por snapshot.
-    static func localSnapshotCount(inListing output: String) -> Int {
-        output.split(whereSeparator: \.isNewline)
-            .filter { $0.trimmingCharacters(in: .whitespaces).hasPrefix("com.apple.TimeMachine.") }
-            .count
+    private static func localSnapshotIDs(inListing output: String) -> Set<String>? {
+        let lines = output.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let header = lines.first,
+              header == "Snapshots for disk /:" || header == "Snapshots for volume group containing disk /:" else {
+            return nil
+        }
+        var ids = Set<String>()
+        for line in lines.dropFirst() {
+            if line.hasPrefix("com.apple.os.update-") { continue }
+            let pattern = #"^com\.apple\.TimeMachine\.[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}(\.(local|backup))?$"#
+            guard line.range(of: pattern, options: .regularExpression) != nil else { return nil }
+            ids.insert(line)
+        }
+        return ids
     }
 
-    /// Calcula a quantidade real de snapshots removidos (`before - after`, mínimo 0).
-    static func removedSnapshotCount(before: Int, after: Int) -> Int {
-        max(0, before - after)
+    static func localSnapshotCount(inListing output: String) -> Int? {
+        localSnapshotIDs(inListing: output)?.count
     }
 
-    /// Calcula os bytes realmente liberados no cache (`before - after`, mínimo 0).
+    /// Redução observada no tamanho do cache entre duas medições.
     static func freedCacheBytes(before: Int64, after: Int64) -> Int64 {
         max(0, before - after)
     }
 
-    /// Resolve o diretório de cache do Homebrew usando `HOMEBREW_CACHE` quando válido e não symlink.
-    static func homebrewCacheDirectory(
-        environment: [String: String] = HomebrewEnvironment.forBrew,
-        home: String = NSHomeDirectory()
-    ) -> URL {
-        if let raw = environment["HOMEBREW_CACHE"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !raw.isEmpty {
-            let expanded: String
-            if raw == "~" {
-                expanded = home
-            } else if raw.hasPrefix("~/") {
-                expanded = (home as NSString).appendingPathComponent(String(raw.dropFirst(2)))
-            } else {
-                expanded = raw
-            }
-            if expanded.hasPrefix("/") {
-                let candidate = URL(fileURLWithPath: expanded, isDirectory: true)
-                if !isSymbolicLink(candidate) {
-                    return candidate
-                }
-            }
-        }
-        let defaultPath = (home as NSString).appendingPathComponent("Library/Caches/Homebrew")
-        return URL(fileURLWithPath: defaultPath, isDirectory: true)
+    /// Mede apenas o cache informado pelo mesmo brew, sem seguir links nem atravessar volumes.
+    private static func cacheMeasurement(
+        brewPath: String, environment: [String: String]
+    ) -> (url: URL, identity: UninstallerSupport.FileIdentity, bytes: Int64)? {
+        let result = BoundedProcessRunner.run(
+            brewPath, ["--cache"], timeout: 30, maxOutputBytes: 4096, environment: environment
+        )
+        guard result.status == 0, let output = String(data: result.output, encoding: .utf8) else { return nil }
+        let path = output.trimmingCharacters(in: .newlines)
+        guard path.hasPrefix("/"), !path.contains("\n"), !path.contains("\0"),
+              path != "/", path != NSHomeDirectory() else { return nil }
+        let url = URL(fileURLWithPath: path, isDirectory: true)
+        guard url.standardizedFileURL.path == path,
+              UninstallerSupport.isSafeDirectoryLocation(url),
+              let identity = UninstallerSupport.fileIdentity(at: url),
+              let bytes = directoryAllocatedSize(at: url),
+              UninstallerSupport.fileIdentity(at: url) == identity else { return nil }
+        return (url, identity, bytes)
     }
 
-    /// Mede o tamanho alocado em disco sem seguir symlinks, sem cruzar mount points e sem spawnar processo externo.
-    static func directoryAllocatedSize(at url: URL) -> Int64 {
-        guard !isSymbolicLink(url) else { return 0 }
-        let fm = FileManager.default
-        var isDir: ObjCBool = false
-        guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { return 0 }
-        if !isDir.boolValue {
-            return allocatedFileSize(at: url)
-        }
-        guard let rootDevice = device(of: url) else { return 0 }
-        let keys: [URLResourceKey] = [
-            .isSymbolicLinkKey,
-            .isDirectoryKey,
-            .isRegularFileKey,
-            .totalFileAllocatedSizeKey,
-            .fileAllocatedSizeKey,
-        ]
-        guard let enumerator = fm.enumerator(
-            at: url,
-            includingPropertiesForKeys: keys,
-            options: [],
-            errorHandler: nil
-        ) else {
-            return 0
-        }
-        let keySet = Set(keys)
+    static func directoryAllocatedSize(at url: URL) -> Int64? {
+        var root = stat()
+        guard lstat(url.path, &root) == 0, root.st_mode & S_IFMT == S_IFDIR else { return nil }
+        let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
+        var incomplete = false
+        guard let enumerator = FileManager.default.enumerator(
+            at: url, includingPropertiesForKeys: Array(keys), options: [],
+            errorHandler: { _, _ in incomplete = true; return false }
+        ) else { return nil }
         var total: Int64 = 0
+        var links = Set<UninstallerSupport.FileIdentity>()
         while let item = enumerator.nextObject() as? URL {
-            autoreleasepool {
-                // `NSDirectoryEnumerator` never enters symlinks; calling `skipDescendants()`
-                // on a non-directory would leave the skip armed for the next sibling folder.
-                if isSymbolicLink(item) {
-                    return
-                }
-                let values = try? item.resourceValues(forKeys: keySet)
-                if values?.isSymbolicLink == true {
-                    return
-                }
-                if values?.isDirectory == true {
-                    guard let itemDevice = device(of: item), itemDevice == rootDevice else {
-                        enumerator.skipDescendants()
-                        return
-                    }
-                    return
-                }
-                if values?.isRegularFile == true {
-                    total += Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0)
-                }
+            var info = stat()
+            guard lstat(item.path, &info) == 0 else { return nil }
+            if info.st_mode & S_IFMT == S_IFDIR, info.st_dev != root.st_dev {
+                enumerator.skipDescendants()
+                continue
             }
+            guard info.st_mode & S_IFMT == S_IFREG else { continue }
+            if info.st_nlink > 1 {
+                let identity = UninstallerSupport.FileIdentity(device: UInt64(info.st_dev), inode: UInt64(info.st_ino))
+                guard links.insert(identity).inserted else { continue }
+            }
+            let size: Int? = autoreleasepool {
+                let values = try? item.resourceValues(forKeys: keys)
+                return values?.totalFileAllocatedSize ?? values?.fileAllocatedSize
+            }
+            guard let size else { return nil }
+            total += Int64(size)
         }
-        return total
-    }
-
-    private static func device(of url: URL) -> dev_t? {
-        var info = stat()
-        guard lstat(url.path, &info) == 0 else { return nil }
-        return info.st_dev
-    }
-
-    private static func isSymbolicLink(_ url: URL) -> Bool {
-        var path = url.path
-        while path.count > 1 && path.hasSuffix("/") {
-            path.removeLast()
-        }
-        var info = stat()
-        guard lstat(path, &info) == 0 else { return false }
-        return (info.st_mode & S_IFMT) == S_IFLNK
-    }
-
-    private static func allocatedFileSize(at url: URL) -> Int64 {
-        let values = try? url.resourceValues(forKeys: [
-            .isRegularFileKey,
-            .isSymbolicLinkKey,
-            .totalFileAllocatedSizeKey,
-            .fileAllocatedSizeKey,
-        ])
-        guard values?.isSymbolicLink != true, values?.isRegularFile == true else { return 0 }
-        return Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0)
+        return incomplete ? nil : total
     }
 
     func toggleSelection(for id: MaintenanceTaskID) {
@@ -356,6 +311,7 @@ final class MaintenanceTasksService: ObservableObject {
         let language = L10n.shared.language
         isRunning = true
         items[index].status = .running
+        activities?.start(.tasks)
 
         workQueue.async { [weak self] in
             guard let self = self else { return }
@@ -364,6 +320,7 @@ final class MaintenanceTasksService: ObservableObject {
             self.recordHistory(result, for: id, isBatch: false, timestamp: timestamp, language: language)
             DispatchQueue.main.async {
                 self.applyOutcome(result, for: id, timestamp: timestamp)
+                self.activities?.update(.tasks, Self.activityStatus([result.status]))
                 self.isRunning = false
             }
         }
@@ -384,34 +341,44 @@ final class MaintenanceTasksService: ObservableObject {
 
         isRunning = true
         isRunningBatch = true
-        stopLock.withLock { stopFlag = false }
+        activities?.start(.tasks, status: .queued) { [weak self] in self?.stopAfterCurrent() }
+        stopRequested = false
         for id in selectedIDs {
             if let idx = items.firstIndex(where: { $0.id == id }) {
-                items[idx].status = .running
+                items[idx].status = .queued
             }
         }
 
         workQueue.async { [weak self] in
             guard let self = self else { return }
+            var outcomes: [MaintenanceTaskStatus] = []
             for (offset, id) in selectedIDs.enumerated() {
-                if self.stopLock.withLock({ self.stopFlag }) {
-                    // As que não começaram voltam a aguardar.
-                    let skipped = selectedIDs[offset...]
-                    DispatchQueue.main.async {
+                let started = DispatchQueue.main.sync {
+                    guard !self.stopRequested,
+                          let index = self.items.firstIndex(where: { $0.id == id }) else {
+                        let skipped = selectedIDs[offset...]
                         for idx in self.items.indices where skipped.contains(self.items[idx].id) {
                             self.items[idx].status = .idle
                         }
+                        return false
                     }
-                    break
+                    self.items[index].status = .running
+                    self.activities?.update(.tasks, .running)
+                    return true
                 }
+                guard started else { break }
                 let result = self.executeCommand(for: id, language: language)
                 let timestamp = Date()
+                outcomes.append(result.status)
                 self.recordHistory(result, for: id, isBatch: true, timestamp: timestamp, language: language)
                 DispatchQueue.main.async {
                     self.applyOutcome(result, for: id, timestamp: timestamp)
                 }
             }
+            if outcomes.count < selectedIDs.count { outcomes.append(.cancelled) }
+            let status = Self.activityStatus(outcomes)
             DispatchQueue.main.async {
+                self.activities?.update(.tasks, status)
                 self.isRunning = false
                 self.isRunningBatch = false
                 self.stopRequested = false
@@ -419,11 +386,20 @@ final class MaintenanceTasksService: ObservableObject {
         }
     }
 
+    private static func activityStatus(_ outcomes: [MaintenanceTaskStatus]) -> ActivityCenter.Status {
+        if outcomes.allSatisfy({ $0 == .cancelled }) { return .cancelled }
+        if outcomes.allSatisfy({ $0 == .failure }) { return .failed }
+        if outcomes.contains(where: { $0 == .failure || $0 == .cancelled || $0 == .unmeasured }) {
+            return .partial
+        }
+        return .completed
+    }
+
     /// Pede a parada do lote: a tarefa em curso termina e as seguintes não começam.
     func stopAfterCurrent() {
         guard isRunningBatch, !stopRequested else { return }
-        stopLock.withLock { stopFlag = true }
         stopRequested = true
+        activities?.setCancellation(.tasks)
     }
 
     /// Registra o resultado de uma execução no histórico local e atualiza o item em memória.
@@ -507,6 +483,11 @@ final class MaintenanceTasksService: ObservableObject {
 
     private func executeCommand(for id: MaintenanceTaskID, language: AppLanguage) -> TaskExecutionOutcome {
         let strings = FeatureStrings.maintenanceTasks(language)
+        if id.requiresAdmin {
+            DispatchQueue.main.async {
+                self.activities?.update(.tasks, .waiting)
+            }
+        }
         switch id {
         case .flushDNS:
             // O cache do Directory Services e o do mDNSResponder, que é o que
@@ -520,12 +501,12 @@ final class MaintenanceTasksService: ObservableObject {
             }
 
         case .freePurgeable:
-            // Sucesso só quando algum snapshot local saiu de fato.
-            defer { refreshLocalSnapshots() }
-            guard let before = Self.currentLocalSnapshotCount() else {
+            // A comparação identifica snapshots ausentes, sem atribuir causa nem estimar bytes.
+            defer { DispatchQueue.main.async { self.refreshLocalSnapshots() } }
+            guard let before = Self.currentLocalSnapshots() else {
                 return TaskExecutionOutcome(status: .failure)
             }
-            guard before > 0 else {
+            guard !before.isEmpty else {
                 return TaskExecutionOutcome(status: .nothingFreed, removedSnapshots: 0)
             }
             let result = Shell.run(
@@ -536,10 +517,10 @@ final class MaintenanceTasksService: ObservableObject {
             guard result.status == 0 else {
                 return TaskExecutionOutcome(status: .failure)
             }
-            guard let after = Self.currentLocalSnapshotCount() else {
-                return TaskExecutionOutcome(status: .failure)
+            guard let after = Self.currentLocalSnapshots() else {
+                return TaskExecutionOutcome(status: .unmeasured)
             }
-            let removed = Self.removedSnapshotCount(before: before, after: after)
+            let removed = before.subtracting(after).count
             return TaskExecutionOutcome(
                 status: removed > 0 ? .success : .nothingFreed,
                 removedSnapshots: removed
@@ -587,10 +568,9 @@ final class MaintenanceTasksService: ObservableObject {
         // Same lane and environment as every other brew command (DEC-004):
         // never alongside an upgrade, and on the cache the person configured.
         // A large cache takes minutes, so the limit only stops a hung run.
-        let measurement = HomebrewManager.lane.sync { () -> (status: Int32, freedBytes: Int64) in
+        return HomebrewManager.lane.sync {
             let environment = environmentProvider()
-            let cacheURL = Self.homebrewCacheDirectory(environment: environment)
-            let beforeBytes = Self.directoryAllocatedSize(at: cacheURL)
+            let before = cacheMeasurement(brewPath: brewPath, environment: environment)
             let result = BoundedProcessRunner.run(
                 brewPath,
                 ["cleanup", "-s", "--prune=all"],
@@ -598,13 +578,13 @@ final class MaintenanceTasksService: ObservableObject {
                 maxOutputBytes: 4 * 1024 * 1024,
                 environment: environment
             )
-            let afterBytes = Self.directoryAllocatedSize(at: cacheURL)
-            let freedBytes = Self.freedCacheBytes(before: beforeBytes, after: afterBytes)
-            return (result.status, freedBytes)
+            guard result.status == 0 else { return TaskExecutionOutcome(status: .failure) }
+            guard let before, let after = cacheMeasurement(brewPath: brewPath, environment: environment),
+                  before.url == after.url, before.identity == after.identity else {
+                return TaskExecutionOutcome(status: .unmeasured)
+            }
+            let bytes = freedCacheBytes(before: before.bytes, after: after.bytes)
+            return TaskExecutionOutcome(status: .success, freedBytes: bytes)
         }
-        guard measurement.status == 0 else {
-            return TaskExecutionOutcome(status: .failure)
-        }
-        return TaskExecutionOutcome(status: .success, freedBytes: measurement.freedBytes)
     }
 }

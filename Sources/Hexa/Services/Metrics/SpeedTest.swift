@@ -13,7 +13,8 @@ import Foundation
 /// All mutable state is touched only on the session's serial delegate queue;
 /// published values are pushed to the main thread.
 final class SpeedTest: NSObject, ObservableObject {
-    static let shared = SpeedTest()
+    static let shared = SpeedTest(activities: .shared)
+    private let activities: ActivityCenter?
 
     typealias Clock = () -> TimeInterval
     typealias TimeBoxScheduler = (OperationQueue, TimeInterval, @escaping () -> Void) -> () -> Void
@@ -53,16 +54,17 @@ final class SpeedTest: NSObject, ObservableObject {
     private var finished = false
     private var generation = 0
     private var cancelTimeBox: (() -> Void)?
-    /// Surface that started the current run; only it cancels the run when it goes away.
-    private var owner: UUID?                 // touched only on main
+    private var cancelling = false // fila principal
 
     init(configuration: URLSessionConfiguration = .ephemeral, sampleSeconds: TimeInterval = 5,
+         activities: ActivityCenter? = nil,
          clock: @escaping Clock = { ProcessInfo.processInfo.systemUptime },
          scheduleTimeBox: @escaping TimeBoxScheduler = { queue, delay, action in
              let work = DispatchWorkItem { queue.addOperation(action) }
              DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: work)
              return { work.cancel() }
          }) {
+        self.activities = activities
         self.sampleSeconds = sampleSeconds
         self.clock = clock
         self.scheduleTimeBox = scheduleTimeBox
@@ -73,11 +75,13 @@ final class SpeedTest: NSObject, ObservableObject {
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
     }
 
-    func start(owner: UUID) {
-        guard !isRunning else { return }
-        self.owner = owner
-        latencyMs = nil; downloadMbps = nil; uploadMbps = nil
-        setPhase(.latency)
+    func start() {
+        guard !isRunning, !cancelling else { return }
+        latencyMs = nil
+        downloadMbps = nil
+        uploadMbps = nil
+        phase = .latency
+        activities?.start(.speedTest, detail: L10n.shared.s.speedTestLatency) { [weak self] in self?.cancel() }
         queue.addOperation { [weak self] in
             guard let self else { return }
             self.generation += 1
@@ -85,15 +89,10 @@ final class SpeedTest: NSObject, ObservableObject {
         }
     }
 
-    /// Cancels the run only when `owner` started it, so one surface disappearing
-    /// does not stop a test another surface is showing.
-    func cancel(owner: UUID) {
-        guard self.owner == owner else { return }
-        self.owner = nil
-        cancel()
-    }
-
-    private func cancel() {
+    /// A medição pertence ao pedido, inclusive quando o painel muda.
+    func cancel() {
+        guard isRunning, !cancelling else { return }
+        cancelling = true
         queue.addOperation { [weak self] in
             guard let self else { return }
             self.generation += 1
@@ -101,12 +100,37 @@ final class SpeedTest: NSObject, ObservableObject {
             self.task?.cancel(); self.task = nil
             self.kind = .none
             self.finished = true
-            self.setPhase(.idle)   // inside the op, so it orders after any pending transition
+            DispatchQueue.main.async {
+                self.latencyMs = nil
+                self.downloadMbps = nil
+                self.uploadMbps = nil
+                self.phase = .idle
+                self.activities?.update(.speedTest, .cancelled)
+                self.cancelling = false
+            }
         }
     }
 
     private func setPhase(_ phase: Phase) {
-        DispatchQueue.main.async { self.phase = phase }
+        DispatchQueue.main.async {
+            guard !self.cancelling else { return }
+            self.phase = phase
+            guard let activities = self.activities else { return }
+            switch phase {
+            case .download: activities.update(.speedTest, .running, detail: L10n.shared.s.networkDownload)
+            case .upload: activities.update(.speedTest, .running, detail: L10n.shared.s.networkUpload)
+            case .done:
+                let result = "↓\(Self.mbps(self.downloadMbps ?? 0)) ↑\(Self.mbps(self.uploadMbps ?? 0)) Mbps"
+                activities.update(.speedTest, .completed, detail: result)
+            case .failed: activities.update(.speedTest, .failed, detail: L10n.shared.s.speedTestFailed)
+            case .idle, .latency: break
+            }
+        }
+    }
+
+    static func mbps(_ value: Double) -> String {
+        value >= 100 ? String(format: "%.0f", locale: MetricFormat.locale, value)
+                     : String(format: "%.1f", locale: MetricFormat.locale, value)
     }
 
     // MARK: - Latency (completion-handler tasks bypass the byte-counting delegate)
@@ -186,7 +210,11 @@ final class SpeedTest: NSObject, ObservableObject {
         let finishedKind = kind
         kind = .none
 
-        let mbps = elapsed > 0 ? max(0, Double(bytes) * 8 / elapsed / 1_000_000) : 0
+        guard bytes > 0, elapsed > 0 else {
+            fail(URLError(timedOut ? .timedOut : .zeroByteResource))
+            return
+        }
+        let mbps = Double(bytes) * 8 / elapsed / 1_000_000
         DispatchQueue.main.async {
             if finishedKind == .download { self.downloadMbps = mbps } else { self.uploadMbps = mbps }
         }

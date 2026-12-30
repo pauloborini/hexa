@@ -514,8 +514,8 @@ struct ShortcutPreferenceRow: View {
         // the one conflict this row can name itself; the system's own take
         // overs go through the offer below.
         var conflictRole: GlobalShortcutRole?
-        for other in GlobalShortcutRole.allCases
-        where other != role && other.feature.isAvailable
+        for other in GlobalShortcutRole.availableRoles()
+        where other != role
             && other.savedShortcut == shortcut {
             conflictRole = other
             break

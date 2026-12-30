@@ -34,20 +34,20 @@ extension FeatureStrings {
 extension ShortcutSettingsStrings {
     static func groupEnergyAmbient(_ language: AppLanguage) -> String {
         switch language {
-        case .enUS: return "Power and environment"
-        case .ptBR: return "Energia e ambiente"
-        case .tr: return "Enerji ve ortam"
-        case .ru: return "Энергия и среда"
-        case .es: return "Energía y entorno"
-        case .sk: return "Energia a prostredie"
-        case .de: return "Energie und Umgebung"
-        case .fr: return "Énergie et environnement"
-        case .it: return "Energia e ambiente"
-        case .ja: return "エネルギーと環境"
-        case .ko: return "에너지 및 환경"
-        case .zhHans: return "能耗与环境"
-        case .zhTW, .zhHK: return "能耗與環境"
-        case .uk: return "Живлення та середовище"
+        case .enUS: return "Power and display"
+        case .ptBR: return "Energia e tela"
+        case .tr: return "Güç ve ekran"
+        case .ru: return "Питание и дисплей"
+        case .es: return "Energía y pantalla"
+        case .sk: return "Energia a displej"
+        case .de: return "Energie und Display"
+        case .fr: return "Énergie et écran"
+        case .it: return "Energia e schermo"
+        case .ja: return "エネルギーとディスプレイ"
+        case .ko: return "에너지 및 디스플레이"
+        case .zhHans: return "能耗与显示器"
+        case .zhTW, .zhHK: return "能耗與顯示器"
+        case .uk: return "Живлення та дисплей"
         }
     }
 }

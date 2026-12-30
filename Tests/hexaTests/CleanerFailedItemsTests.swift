@@ -33,7 +33,7 @@ final class CleanerFailedItemsTests: XCTestCase {
                 completed.fulfill()
             }
         }
-        cleaner.cleanSelected(escalate: false)
+        cleaner.cleanSelected()
         wait(for: [completed], timeout: 30)
         subscription.cancel()
         return finished
@@ -53,10 +53,9 @@ final class CleanerFailedItemsTests: XCTestCase {
 
         let phase = cleanAndWait(cleaner, items: [missing, refused])
 
-        guard case .done(let moved, let freed, let failed) = phase else {
+        guard case .done(let freed, let failed) = phase else {
             return XCTFail("the clean did not end in .done: \(String(describing: phase))")
         }
-        XCTAssertEqual(moved, 0)
         XCTAssertEqual(freed, 0)
         XCTAssertEqual(failed, 2)
 
@@ -77,7 +76,7 @@ final class CleanerFailedItemsTests: XCTestCase {
 
         let phase = cleanAndWait(cleaner, items: [missing])
 
-        XCTAssertEqual(phase, .done(movedToTrash: 0, freedPermanently: 0, failed: 1))
+        XCTAssertEqual(phase, .done(freedPermanently: 0, failed: 1))
         XCTAssertTrue(cleaner.items.isEmpty)
         XCTAssertEqual(cleaner.failedItems.map(\.url), [missing.url])
     }

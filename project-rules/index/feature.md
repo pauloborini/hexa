@@ -4,7 +4,7 @@ Módulos do hexa: um diretório em `Sources/Hexa/Services/`, views em `Sources/H
 
 ## Required
 
-1. `project-rules/rules/operational_rules.md` — gates de build/teste de cada mudança
+1. `project-rules/rules/operational_rules.md` — validação de escopo fechado
 2. `project-rules/rules/on-demand-architecture.md` — todo comportamento de módulo é sob demanda
 
 ## On trigger

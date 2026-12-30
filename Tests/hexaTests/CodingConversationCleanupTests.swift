@@ -132,7 +132,7 @@ final class CodingConversationCleanupTests: XCTestCase {
         JunkCleaner.shared.items = items
         JunkCleaner.shared.setPhaseForTesting(.results)
         addTeardownBlock { JunkCleaner.shared.reset() }
-        JunkCleaner.shared.cleanSelected(escalate: false)
+        JunkCleaner.shared.cleanSelected()
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: home + "/\(projects)/p1/\(uuidOld).jsonl"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: home + "/\(projects)/p1/\(uuidOld)/sub/part.json"))

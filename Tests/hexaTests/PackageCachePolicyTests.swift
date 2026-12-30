@@ -99,7 +99,7 @@ final class PackageCachePolicyTests: XCTestCase {
         JunkCleaner.shared.items = items
         JunkCleaner.shared.setPhaseForTesting(.results)
         addTeardownBlock { JunkCleaner.shared.reset() }
-        JunkCleaner.shared.cleanSelected(escalate: false)
+        JunkCleaner.shared.cleanSelected()
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: home + "/.npm/_cacache/content/a"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: home + "/.cache/uv/archive/b"))

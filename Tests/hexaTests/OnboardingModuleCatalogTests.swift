@@ -5,7 +5,7 @@ import XCTest
 
 @testable import Hexa
 
-/// Fixa o passo de módulos: as 17 linhas que cobrem o catálogo do app, o estado
+/// Fixa o passo de módulos: as 18 linhas que cobrem o catálogo do app, o estado
 /// real de cada uma lido da mesma chave que os Ajustes leem e a escrita da lista
 /// final completa do grupo pelo mesmo portão (CN2, VC3, INV3).
 final class OnboardingModuleCatalogTests: XCTestCase {
@@ -57,10 +57,10 @@ final class OnboardingModuleCatalogTests: XCTestCase {
 
     // MARK: - AC-3.1.1
 
-    /// A união dos 17 grupos é exatamente o catálogo do app: nenhum recurso
+    /// A união dos 18 grupos é exatamente o catálogo do app: nenhum recurso
     /// repetido, nenhum faltando.
     func testGroupCoverage() {
-        XCTAssertEqual(OnboardingModule.allCases.count, 17, "O passo tem 17 linhas")
+        XCTAssertEqual(OnboardingModule.allCases.count, 18, "O passo tem 18 linhas")
 
         let union = OnboardingModule.allCases.flatMap(\.features)
         XCTAssertEqual(Set(union), Set(AppFeature.allCases),
@@ -139,14 +139,14 @@ final class OnboardingModuleCatalogTests: XCTestCase {
 
     /// Os únicos grupos com recursos fora do padrão de fábrica são Fan Control,
     /// Kill Process, Port Manager, Gerenciador de Inicialização, Dock em uma tela,
-    /// Ícones da menu bar e Gerenciador de janelas.
+    /// Ícones da menu bar, Gerenciador de janelas e Modo de limpeza.
     func testGroupIsComplete() {
         let optInGroups = OnboardingModule.allCases.filter { group in
             group.features.contains { !$0.installedByDefault }
         }
-        XCTAssertEqual(Set(optInGroups), [.fanControl, .killProcess, .portManager, .startupManager, .dockDisplayLock, .menuBarHiding, .windowManager],
-                       "Só Fan Control, Kill Process, Port Manager, Gerenciador de Inicialização, Dock em uma tela, Ícones da menu bar e Gerenciador de janelas nascem desmarcados")
-        for group in [OnboardingModule.fanControl, .killProcess, .portManager, .startupManager, .dockDisplayLock, .menuBarHiding, .windowManager] {
+        XCTAssertEqual(Set(optInGroups), [.fanControl, .killProcess, .portManager, .startupManager, .dockDisplayLock, .menuBarHiding, .windowManager, .cleaningMode],
+                       "Só Fan Control, Kill Process, Port Manager, Gerenciador de Inicialização, Dock em uma tela, Ícones da menu bar, Gerenciador de janelas e Modo de limpeza nascem desmarcados")
+        for group in [OnboardingModule.fanControl, .killProcess, .portManager, .startupManager, .dockDisplayLock, .menuBarHiding, .windowManager, .cleaningMode] {
             XCTAssertTrue(group.features.allSatisfy { !$0.installedByDefault },
                           "O grupo \(group) é opt-in por inteiro")
         }
@@ -288,7 +288,7 @@ final class OnboardingModuleCatalogTests: XCTestCase {
 
     // MARK: - AC-3.2.4
 
-    /// Com todos os grupos desligados as 17 linhas continuam na tela, todas
+    /// Com todos os grupos desligados as 18 linhas continuam na tela, todas
     /// desligadas, e o passo continua mostrando o texto que aponta os Ajustes.
     func testRowsSurviveAllOff() throws {
         let suite = defaults!
@@ -299,7 +299,7 @@ final class OnboardingModuleCatalogTests: XCTestCase {
         }
         let isAvailable = { (feature: AppFeature) in feature.isAvailable(in: suite) }
 
-        XCTAssertEqual(OnboardingModule.allCases.count, 17, "A lista de linhas é fixa")
+        XCTAssertEqual(OnboardingModule.allCases.count, 18, "A lista de linhas é fixa")
         for group in OnboardingModule.allCases {
             XCTAssertEqual(OnboardingModuleCatalog.installedCount(in: group, isAvailable: isAvailable), 0)
             XCTAssertFalse(OnboardingModuleCatalog.isInstalled(group, isAvailable: isAvailable))
@@ -307,7 +307,7 @@ final class OnboardingModuleCatalogTests: XCTestCase {
 
         let view = try source("Sources/Hexa/UI/Onboarding/OnboardingView.swift")
         XCTAssertTrue(view.contains("ForEach(OnboardingModule.allCases"),
-                      "O passo desenha as 17 linhas fixas")
+                      "O passo desenha as 18 linhas fixas")
         XCTAssertFalse(view.contains("OnboardingModule.allCases.filter"),
                        "Nenhuma linha pode ser filtrada pelo estado")
         XCTAssertTrue(view.contains("obStepModulesBody"),

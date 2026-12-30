@@ -67,10 +67,7 @@ struct MediaToolPicker: View {
         .disabled(isRunning)
     }
 
-    private var isRunning: Bool {
-        if case .running = media.state { return true }
-        return false
-    }
+    private var isRunning: Bool { media.isRunning }
 }
 
 struct MediaWorkspaceView: View {
@@ -168,8 +165,6 @@ struct MediaWorkspaceView: View {
     private let onToolChange: (() -> Void)?
     /// True when the host draws `MediaToolPicker` in its own pinned slot, so this view omits its picker.
     private let toolPickerHoisted: Bool
-    /// Última ferramenta com efeitos aplicados; difere de `selectedTool` só quando a chave muda por fora.
-    @State private var appliedTool: MediaTool?
 
     init(compact: Bool, onClose: (() -> Void)? = nil,
          media: MediaService = .shared, initialInputs: [URL] = [],
@@ -187,7 +182,7 @@ struct MediaWorkspaceView: View {
         self.onContentHeightChange = onContentHeightChange
         self.onToolChange = onToolChange
         self.toolPickerHoisted = toolPickerHoisted
-        _workspace = StateObject(wrappedValue: workspace ?? MediaWorkspaceSelection())
+        _workspace = StateObject(wrappedValue: workspace ?? media.workspace)
     }
 
     private var inputURL: URL? { inputURLs.first }
@@ -215,11 +210,12 @@ struct MediaWorkspaceView: View {
 
     /// Efeitos de trocar a ferramenta: entrada de imagem, saída padrão, padrões e reset do serviço.
     private func applyToolChange(_ tool: MediaTool) {
-        appliedTool = tool
+        workspace.appliedTool = tool
         inputImageSize = tool == .imageCompressor
             ? inputURL.flatMap { MediaSupport.imageDisplaySize(at: $0) }
             : nil
         outputURL = defaultOutputURL(for: inputURLs, tool: tool)
+        workspace.confirmedOutput = nil
         outputWasChosenManually = false
         applyMediaDefaults(for: inputURL, tool: tool)
         localMessage = nil
@@ -230,28 +226,35 @@ struct MediaWorkspaceView: View {
         Binding {
             selectedTool
         } set: { newValue in
-            guard newValue != selectedTool else { return }
+            guard !isRunning, newValue != selectedTool else { return }
             onToolChange?()
             selectedTool = newValue
         }
     }
 
-    private var isRunning: Bool {
-        if case .running = media.state { return true }
-        return false
-    }
+    private var isRunning: Bool { media.isRunning }
 
     var body: some View {
-        layout
+        ScrollViewReader { proxy in
+            layout
+                .onChange(of: workspace.revealResult, initial: true) { _, reveal in
+                    guard reveal else { return }
+                    proxy.scrollTo("media-result", anchor: .center)
+                    workspace.revealResult = false
+                }
+        }
         .onAppear {
             if !workspace.loadedInitialInputs {
                 workspace.loadedInitialInputs = true
+                workspace.appliedTool = selectedTool
                 if let initialTool {
                     if preservesServiceState { workspace.tool = initialTool }
                     else { selectedTool = initialTool }
                 }
                 if !initialInputs.isEmpty { setInputs(initialInputs, resetsMedia: !preservesServiceState) }
-            } else {
+            } else if !preservesServiceState, selectedTool != workspace.appliedTool {
+                syncSelectedTool()
+            } else if !isRunning {
                 applyMediaDefaults(for: inputURL, tool: selectedTool, replacingInput: false)
             }
         }
@@ -261,6 +264,7 @@ struct MediaWorkspaceView: View {
                 if inputURLs.count == 1,
                    oldOptions.format != newOptions.format,
                    let outputURL {
+                    workspace.confirmedOutput = nil
                     self.outputURL = MediaSupport.outputURLByReplacingExtension(
                         outputURL,
                         fileExtension: newOptions.format.fileExtension)
@@ -280,17 +284,16 @@ struct MediaWorkspaceView: View {
                 workspace.durationLoading.cancel()
             }
         }
-        .onChange(of: toolRaw) {
-            // Troca vinda do seletor do workspace (outra view, mesma chave): aplica os efeitos aqui.
-            guard !preservesServiceState, selectedTool != appliedTool else { return }
-            // Com conversão em andamento, a troca vinda de fora é desfeita: aplicá-la
-            // resetaria o serviço e cancelaria a conversão sem aviso.
-            if isRunning, let appliedTool {
-                toolRaw = appliedTool.rawValue
-                return
-            }
-            applyToolChange(selectedTool)
+        .onChange(of: toolRaw) { syncSelectedTool() }
+    }
+
+    private func syncSelectedTool() {
+        guard !preservesServiceState, selectedTool != workspace.appliedTool else { return }
+        if isRunning, let applied = workspace.appliedTool {
+            toolRaw = applied.rawValue
+            return
         }
+        applyToolChange(selectedTool)
     }
 
     private var layout: some View {
@@ -360,9 +363,12 @@ struct MediaWorkspaceView: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: compact ? HexaTheme.Spacing.s : HexaTheme.Spacing.l) {
             fileCard
+            if let localMessage {
+                messageCard(localMessage, systemImage: "exclamationmark.triangle.fill", tone: .warning)
+            }
             optionsCard
             actionRow
-            statusCard
+            statusCard.id("media-result")
             if !compact {
                 Spacer().frame(height: HexaTheme.Spacing.pageGap)
             }
@@ -595,10 +601,8 @@ struct MediaWorkspaceView: View {
     private var statusCard: some View {
         switch media.state {
         case .idle:
-            if let localMessage {
-                messageCard(localMessage, systemImage: "exclamationmark.triangle.fill", tone: .warning)
-            }
-        case let .running(progress, _):
+            EmptyView()
+        case let .running(progress, attempt):
             sectioned(l10n.s.mediaRunning) {
                 VStack(alignment: .leading, spacing: HexaTheme.Spacing.s) {
                     HStack {
@@ -609,6 +613,11 @@ struct MediaWorkspaceView: View {
                                 .font(.hexa(.label))
                         }
                         Spacer()
+                        if let attempt {
+                            Text(ActivityStrings.localized(l10n.language).attempt(attempt))
+                                .font(.hexa(.label))
+                                .foregroundStyle(HexaTheme.fgSecondary)
+                        }
                         Text("\(Int((progress * 100).rounded()))%")
                             .font(compact ? .hexa(.label) : .hexa(.label))
                             .foregroundStyle(HexaTheme.fgSecondary)
@@ -1365,7 +1374,7 @@ struct MediaWorkspaceView: View {
             panel.allowsMultipleSelection = false
             panel.directoryURL = outputURL ?? inputURL.deletingLastPathComponent()
             Self.runPanelModal(panel) { response in
-                if response == .OK, let url = panel.url {
+                if response == .OK, !isRunning, let url = panel.url {
                     outputURL = url
                     outputWasChosenManually = true
                 }
@@ -1378,8 +1387,9 @@ struct MediaWorkspaceView: View {
         panel.directoryURL = (outputURL ?? fallback)?.deletingLastPathComponent()
         panel.nameFieldStringValue = (outputURL ?? fallback)?.lastPathComponent ?? ""
         Self.runPanelModal(panel) { response in
-            if response == .OK, let url = panel.url {
+            if response == .OK, !isRunning, let url = panel.url {
                 outputURL = url
+                workspace.confirmedOutput = MediaSupport.ConfirmedOutput(url)
                 outputWasChosenManually = true
             }
         }
@@ -1463,7 +1473,7 @@ struct MediaWorkspaceView: View {
                 return MediaSupport.inputMatchesTool(contentType: contentType, inputTypes: inputTypes)
             }
             if accepted.isEmpty || (selectedTool != .imageCompressor && accepted.count != urls.count) {
-                media.rejectUnsupportedInput()
+                localMessage = l10n.s.mediaErrorUnsupported
             } else {
                 setInputs(selectedTool == .imageCompressor ? accepted : Array(accepted.prefix(1)))
             }
@@ -1477,6 +1487,7 @@ struct MediaWorkspaceView: View {
             ? inputURL.flatMap { MediaSupport.imageDisplaySize(at: $0) }
             : nil
         outputURL = defaultOutputURL(for: inputURLs, tool: selectedTool)
+        workspace.confirmedOutput = nil
         outputWasChosenManually = false
         applyMediaDefaults(for: inputURL, tool: selectedTool)
         localMessage = nil
@@ -1489,6 +1500,7 @@ struct MediaWorkspaceView: View {
         inputURLs = []
         inputImageSize = nil
         outputURL = nil
+        workspace.confirmedOutput = nil
         outputWasChosenManually = false
         localMessage = nil
         media.reset()
@@ -1547,6 +1559,8 @@ struct MediaWorkspaceView: View {
             localMessage = l10n.s.mediaErrorNoFile
             return
         }
+        let replacement = workspace.confirmedOutput
+        workspace.confirmedOutput = nil
         self.outputURL = outputURL
         localMessage = nil
         switch selectedTool {
@@ -1561,7 +1575,8 @@ struct MediaWorkspaceView: View {
                                                            codec: videoCodec,
                                                            sizing: videoSizing,
                                                            targetBytes: MediaSupport.targetBytes(
-                                                               megabytes: videoTargetMegabytes)))
+                                                               megabytes: videoTargetMegabytes)),
+                                replacement: replacement)
         case .gifMaker:
             media.makeGIF(inputURL: inputURL, outputURL: outputURL,
                           options: MediaGIFOptions(start: gifStart,
@@ -1572,7 +1587,8 @@ struct MediaWorkspaceView: View {
                                                    loops: gifLoops,
                                                    sizing: gifSizing,
                                                    targetBytes: MediaSupport.targetBytes(
-                                                       megabytes: gifTargetMegabytes)))
+                                                       megabytes: gifTargetMegabytes)),
+                          replacement: replacement)
         case .imageCompressor:
             if inputURLs.count > 1 {
                 let outputDirectory = imageSaveInSubfolder
@@ -1585,13 +1601,15 @@ struct MediaWorkspaceView: View {
             } else {
                 media.compressImage(inputURL: inputURL,
                                     outputURL: outputURL,
-                                    options: currentImageOptions)
+                                    options: currentImageOptions,
+                                    replacement: replacement)
             }
         case .textExtractor:
             media.extractText(inputURL: inputURL, outputURL: outputURL,
                               options: MediaTextOptions(accurate: textAccurate,
                                                         languageCorrection: textLanguageCorrection,
-                                                        recognitionLanguages: MediaSupport.recognitionLanguages(for: l10n.language.rawValue)))
+                                                        recognitionLanguages: MediaSupport.recognitionLanguages(for: l10n.language.rawValue)),
+                              replacement: replacement)
         }
     }
 

@@ -82,7 +82,7 @@ final class CleanerAbortTests: XCTestCase {
         cleaner.items = try makeItems(count: 2)
         cleaner.setPhaseForTesting(.results)
 
-        cleaner.cleanSelected(escalate: false)
+        cleaner.cleanSelected()
         XCTAssertEqual(cleaner.phase, .cleaning)
         XCTAssertEqual(gate.holder, .manual)
 
@@ -101,7 +101,7 @@ final class CleanerAbortTests: XCTestCase {
         cleaner.items = try makeItems(count: 2)
         cleaner.setPhaseForTesting(.results)
 
-        cleaner.cleanSelected(escalate: false)
+        cleaner.cleanSelected()
         // The background clean finishes while the main thread is blocked here,
         // so its completion waits in the main queue, not yet applied.
         Thread.sleep(forTimeInterval: 0.5)
@@ -117,12 +117,11 @@ final class CleanerAbortTests: XCTestCase {
 
     func testEmptyingTheTrashStopsBeforeTheNextEntryOnceAborted() throws {
         let trash = try makeTrash(entries: 3)
-        var checks = 0
-
-        // The first entry is removed; the abort is reported before the second.
-        let outcomes = JunkCleaner.emptyTrash(at: trash, scanned: JunkCleaner.scannedTrashEntries(in: trash), isCancelled: {
-            checks += 1
-            return checks > 1
+        let scanned = JunkCleaner.scannedTrashEntries(in: trash)
+        let first = try XCTUnwrap(scanned.first)
+        let firstURL = trash.appendingPathComponent(first.name)
+        let outcomes = JunkCleaner.emptyTrash(at: trash, scanned: scanned, isCancelled: {
+            !self.fm.fileExists(atPath: firstURL.path)
         })
 
         XCTAssertEqual(outcomes.count, 1)

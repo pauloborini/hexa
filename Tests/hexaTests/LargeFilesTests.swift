@@ -251,12 +251,12 @@ final class LargeFilesTests: XCTestCase {
         let secondCandidate = try XCTUnwrap(found.candidates.first { $0.id == second.standardizedFileURL.path })
 
         var trashed: [URL] = []
-        let reports = LargeFiles.trash([firstCandidate], confirmed: true, home: home,
-                                       thresholds: plan, trash: { trashed.append($0) })
+        let reports = LargeFiles.remove([firstCandidate], confirmed: true, home: home,
+                                       thresholds: plan, delete: { trashed.append($0) })
         XCTAssertEqual(trashed.map(\.standardizedFileURL.path), [first.standardizedFileURL.path],
                        "only the confirmed item reaches the Trash")
         XCTAssertEqual(reports.count, 1)
-        XCTAssertEqual(reports.first?.outcome, .movedToTrash(size: firstCandidate.size))
+        XCTAssertEqual(reports.first?.outcome, .deleted(size: firstCandidate.size))
 
         // The same file replaced by another one of the same name and size: a
         // different inode is not what the user reviewed, so it is refused and
@@ -264,8 +264,8 @@ final class LargeFilesTests: XCTestCase {
         try FileManager.default.removeItem(at: second)
         try write(3_000_000, to: "docs/segundo.bin", in: home, daysAgo: 400)
         var swappedTrashed: [URL] = []
-        let swapped = LargeFiles.trash([secondCandidate], confirmed: true, home: home,
-                                       thresholds: plan, trash: { swappedTrashed.append($0) })
+        let swapped = LargeFiles.remove([secondCandidate], confirmed: true, home: home,
+                                       thresholds: plan, delete: { swappedTrashed.append($0) })
         XCTAssertTrue(swappedTrashed.isEmpty, "a replaced file must never reach the Trash")
         XCTAssertEqual(swapped.map(\.outcome), [.refused])
 
@@ -277,8 +277,8 @@ final class LargeFilesTests: XCTestCase {
         try FileManager.default.createSymbolicLink(atPath: third.path,
                                                    withDestinationPath: first.path)
         var linkedTrashed: [URL] = []
-        let linked = LargeFiles.trash([thirdCandidate], confirmed: true, home: home,
-                                      thresholds: plan, trash: { linkedTrashed.append($0) })
+        let linked = LargeFiles.remove([thirdCandidate], confirmed: true, home: home,
+                                      thresholds: plan, delete: { linkedTrashed.append($0) })
         XCTAssertTrue(linkedTrashed.isEmpty, "a link must never reach the Trash")
         XCTAssertEqual(linked.map(\.outcome), [.refused])
 
@@ -288,8 +288,8 @@ final class LargeFilesTests: XCTestCase {
         let list = try measure(cleaner, home: home, thresholds: plan)
         let target = try XCTUnwrap(list.candidates.first)
         var serviceTrashed: [URL] = []
-        cleaner.trashLargeFiles(ids: [target.id], confirmed: true, home: home,
-                                thresholds: plan, trash: { serviceTrashed.append($0) })
+        cleaner.removeLargeFiles(ids: [target.id], confirmed: true, home: home,
+                                thresholds: plan, delete: { serviceTrashed.append($0) })
         let serviceReports = try waitForRemoval(cleaner)
         XCTAssertEqual(serviceTrashed.map(\.standardizedFileURL.path), [target.url.standardizedFileURL.path])
         XCTAssertEqual(serviceReports.count, 1)
@@ -309,8 +309,8 @@ final class LargeFilesTests: XCTestCase {
         XCTAssertEqual(found.candidates.count, 2)
 
         var trashed: [URL] = []
-        let reports = LargeFiles.trash(found.candidates, confirmed: false, home: home,
-                                       thresholds: plan, trash: { trashed.append($0) })
+        let reports = LargeFiles.remove(found.candidates, confirmed: false, home: home,
+                                       thresholds: plan, delete: { trashed.append($0) })
         XCTAssertTrue(trashed.isEmpty, "without a confirmation nothing moves")
         XCTAssertTrue(reports.isEmpty)
 
@@ -318,8 +318,8 @@ final class LargeFilesTests: XCTestCase {
         let cleaner = makeCleaner()
         let list = try measure(cleaner, home: home, thresholds: plan)
         var serviceTrashed: [URL] = []
-        cleaner.trashLargeFiles(ids: Set(list.candidates.map(\.id)), confirmed: false, home: home,
-                                thresholds: plan, trash: { serviceTrashed.append($0) })
+        cleaner.removeLargeFiles(ids: Set(list.candidates.map(\.id)), confirmed: false, home: home,
+                                thresholds: plan, delete: { serviceTrashed.append($0) })
         let deadline = Date().addingTimeInterval(1)
         while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
         XCTAssertTrue(serviceTrashed.isEmpty)
@@ -346,7 +346,7 @@ final class LargeFilesTests: XCTestCase {
                                 to: "private var resultsHeader")
         XCTAssertTrue(results.contains("largeFilesEntry(from: .results)"),
                       "the results screen offers the list")
-        XCTAssertTrue(view.contains("} else if largeFilesOrigin != nil {"),
+        XCTAssertTrue(view.contains("} else if navigation.largeFilesOrigin != nil {"),
                       "the list is an internal route of the Cleaner, not a phase of a scan")
 
         // Back restores the origin. The route only drops itself: the Cleaner's
@@ -363,8 +363,8 @@ final class LargeFilesTests: XCTestCase {
         XCTAssertTrue(header.contains("{ closeLargeFiles() }"), "the Back button closes the route")
         let backTitle = try block(in: view, from: "private var largeFilesBackTitle",
                                   to: "private var largeFilesThresholdsLine")
-        XCTAssertTrue(backTitle.contains("largeFilesOrigin == .results"),
-                      "the origin is remembered and decides where Back returns to")
+        XCTAssertTrue(backTitle.contains("cleaner.phase == .results"),
+                      "the current scan decides where Back returns to")
 
         // Each row carries the four fields and the two inspection actions, and
         // both receive the chosen item.
@@ -377,7 +377,7 @@ final class LargeFilesTests: XCTestCase {
         XCTAssertTrue(row.contains("revealInFinder(candidate.url)"), "Finder receives the chosen item")
         XCTAssertTrue(row.contains("LargeFilesQuickLook.show(candidate.url)"),
                       "Quick Look receives the chosen item")
-        XCTAssertFalse(row.contains("trashLargeFiles"), "a row never removes anything")
+        XCTAssertFalse(row.contains("removeLargeFiles"), "a row never removes anything")
 
         // The group starts collapsed and nothing is marked by the app.
         let group = try block(in: view, from: "private func largeFilesGroup",
@@ -621,8 +621,8 @@ final class LargeFilesTests: XCTestCase {
         found = try measure(cleaner, home: home, thresholds: plan)
         let target = try XCTUnwrap(found.candidates.first)
         struct MoveError: Error {}
-        cleaner.trashLargeFiles(ids: [target.id], confirmed: true, home: home,
-                                thresholds: plan, trash: { _ in throw MoveError() })
+        cleaner.removeLargeFiles(ids: [target.id], confirmed: true, home: home,
+                                thresholds: plan, delete: { _ in throw MoveError() })
         let reports = try waitForRemoval(cleaner)
         XCTAssertEqual(reports.map(\.outcome), [.failed])
         XCTAssertTrue(reports[0].isFailure)
@@ -744,8 +744,8 @@ final class LargeFilesTests: XCTestCase {
         cleaner.measureLargeFiles(home: home, thresholds: plan)
         XCTAssertTrue(cleaner.largeFilesIsComputing, "the second search is running")
         var trashed: [URL] = []
-        cleaner.trashLargeFiles(ids: [candidate.id], confirmed: true, home: home,
-                                thresholds: plan, trash: { trashed.append($0) })
+        cleaner.removeLargeFiles(ids: [candidate.id], confirmed: true, home: home,
+                                thresholds: plan, delete: { trashed.append($0) })
         let deadline = Date().addingTimeInterval(Self.testDeadline)
         while cleaner.largeFilesIsComputing, Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
@@ -759,11 +759,11 @@ final class LargeFilesTests: XCTestCase {
 
         // Once the search has finished, the same confirmation works normally,
         // and what moved does not come back in the list.
-        cleaner.trashLargeFiles(ids: [candidate.id], confirmed: true, home: home,
-                                thresholds: plan, trash: { trashed.append($0) })
+        cleaner.removeLargeFiles(ids: [candidate.id], confirmed: true, home: home,
+                                thresholds: plan, delete: { trashed.append($0) })
         let reports = try waitForRemoval(cleaner)
         XCTAssertEqual(trashed.map(\.standardizedFileURL.path), [target.standardizedFileURL.path])
-        XCTAssertEqual(reports.map(\.outcome), [.movedToTrash(size: candidate.size)])
+        XCTAssertEqual(reports.map(\.outcome), [.deleted(size: candidate.size)])
         XCTAssertFalse(cleaner.largeFiles?.candidates.contains { $0.id == candidate.id } ?? true,
                        "what moved is gone from the list")
     }
@@ -819,8 +819,8 @@ final class LargeFilesTests: XCTestCase {
         let parked = ParkedTrash()
         addTeardownBlock { parked.release() }
         let guardTimeout: TimeInterval = 30
-        cleaner.trashLargeFiles(ids: [movingId], confirmed: true, home: home,
-                                thresholds: plan, trash: { parked.trash($0) })
+        cleaner.removeLargeFiles(ids: [movingId], confirmed: true, home: home,
+                                thresholds: plan, delete: { parked.trash($0) })
         XCTAssertTrue(parked.waitUntilParked(timeout: guardTimeout), "the batch reaches the Trash seam")
 
         // A search requested now must not start: a walk could publish the item
@@ -831,8 +831,8 @@ final class LargeFilesTests: XCTestCase {
                        "the list is unchanged while the batch runs")
 
         // A second confirmed batch while the first runs is refused: it moves nothing.
-        cleaner.trashLargeFiles(ids: [stayingId], confirmed: true, home: home,
-                                thresholds: plan, trash: { parked.trash($0) })
+        cleaner.removeLargeFiles(ids: [stayingId], confirmed: true, home: home,
+                                thresholds: plan, delete: { parked.trash($0) })
 
         // Release the first batch and wait for its report, bounded by the guard.
         parked.release()
@@ -881,8 +881,8 @@ final class LargeFilesTests: XCTestCase {
         let parked = ParkedTrash()
         addTeardownBlock { parked.release() }
         let guardTimeout: TimeInterval = 30
-        cleaner.trashLargeFiles(ids: [candidate.id], confirmed: true, home: home, thresholds: plan,
-                                trash: { url in
+        cleaner.removeLargeFiles(ids: [candidate.id], confirmed: true, home: home, thresholds: plan,
+                                delete: { url in
                                     parked.trash(url)
                                     try? FileManager.default.removeItem(at: url)
                                 })
@@ -900,7 +900,7 @@ final class LargeFilesTests: XCTestCase {
         // The report names the moved file by its name: its id is derived from the
         // path after the move, which a symlinked temporary root can change.
         XCTAssertEqual(reports.map(\.url.lastPathComponent), ["lote-scan.bin"])
-        XCTAssertEqual(reports.map(\.outcome), [.movedToTrash(size: candidate.size)])
+        XCTAssertEqual(reports.map(\.outcome), [.deleted(size: candidate.size)])
         XCTAssertNil(cleaner.largeFiles, "the report never recreates the list the scan cleared")
 
         // A later search reads the disk again and no longer offers the moved file.
@@ -1086,13 +1086,13 @@ final class LargeFilesTests: XCTestCase {
 
         // Both batches fail the same way and leave the same item, so both reports
         // are equal: a comparison of the value would see no change the second time.
-        cleaner.trashLargeFiles(ids: [target.id], confirmed: true, home: home, thresholds: plan,
-                                trash: { _ in throw MoveError() })
+        cleaner.removeLargeFiles(ids: [target.id], confirmed: true, home: home, thresholds: plan,
+                                delete: { _ in throw MoveError() })
         waitForDeliveries(1)
         let first = cleaner.largeFilesRemoval
         XCTAssertNotNil(first)
-        cleaner.trashLargeFiles(ids: [target.id], confirmed: true, home: home, thresholds: plan,
-                                trash: { _ in throw MoveError() })
+        cleaner.removeLargeFiles(ids: [target.id], confirmed: true, home: home, thresholds: plan,
+                                delete: { _ in throw MoveError() })
         waitForDeliveries(2)
         XCTAssertEqual(deliveries, 2, "every batch delivers its report, equal or not")
         XCTAssertEqual(cleaner.largeFilesRemoval, first, "the second report equals the first one")
@@ -1147,11 +1147,12 @@ final class LargeFilesTests: XCTestCase {
             XCTAssertFalse(body.contains(forbidden), "the search must not carry \(forbidden)")
         }
 
-        // The removal path goes to the Trash seam and nothing else.
-        let trashStart = try XCTUnwrap(largeFiles.range(of: "static func trash("))
-        let trashBody = String(largeFiles[trashStart.lowerBound...])
-        XCTAssertTrue(trashBody.contains("try trash(candidate.url)"))
-        XCTAssertFalse(trashBody.contains("removeItem"), "nothing is deleted in place")
-        XCTAssertFalse(trashBody.contains("emptyTrash"))
+        // Each deletion goes through the injected operation.
+        let removalStart = try XCTUnwrap(largeFiles.range(of: "static func remove("))
+        let removalBody = String(largeFiles[removalStart.lowerBound...])
+        XCTAssertTrue(removalBody.contains("try delete(candidate.url)"))
+        XCTAssertFalse(removalBody.contains("trashItem"))
+        XCTAssertTrue(cleaner.contains("try FileManager.default.removeItem(at: url)"))
+        XCTAssertFalse(removalBody.contains("emptyTrash"))
     }
 }

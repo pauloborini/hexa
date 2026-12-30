@@ -1,0 +1,15 @@
+{
+  "schema": "hexa-gate-manifest/1",
+  "callers": {
+    "pre-commit": {
+      "stages": [
+        { "name": "secret-scan", "command": "node scripts/secret-scan-diff.mjs {{paths}}" }
+      ]
+    },
+    "pre-push": {
+      "stages": [
+        { "name": "diff-check", "command": "bash scripts/diff-check-range.sh {{from}} {{base}}" }
+      ]
+    }
+  }
+}

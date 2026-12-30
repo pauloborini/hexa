@@ -9,7 +9,7 @@ Procedimento para saber se a documentação versionada está atualizada, o que m
 Nem todo `.md` versionado pede o mesmo tratamento:
 
 - **Vivos**: descrevem o estado vigente do app, do repositório ou das regras. Frescor importa. São eles: `README.md`, `AGENTS.md`, `_app-vault/INDEX.md`, `_app-vault/docs/guides/*`, `_app-vault/docs/decisions/*`, `_app-vault/specs/design-system.md`, `project-rules/**`, `scripts/release/BUILD_AND_RELEASE.md`, `Sources/Hexa/Resources/Icons/PROVENANCE.md`.
-- **Registros**: escritos no evento e nunca revisados depois. `CHANGELOG.md` (um bloco por versão), `scripts/release/receipts/*`. A data é o próprio conteúdo; não existe "versão desatualizada" de um receipt.
+- **Registros**: escritos no evento e nunca revisados depois. `CHANGELOG.md` (um bloco por versão, consolidado na preparação da release; o histórico anterior ao marco zero de 2026-12-19 está no acervo interno e não volta ao arquivo ativo). Recibo de release é interno (`.app-work/releases/RELEASE_X.Y.Z.md`), sem cópia versionada. A data é o próprio conteúdo.
 - **Templates**: `scripts/release/fixtures/RECORD_template.md`. Estático por natureza.
 - **Processo**: `.app-work/` inteiro fica fora do Git e fora deste procedimento.
 
@@ -50,6 +50,6 @@ O critério é **divergência factual**, não completude:
 
 - Não criar campo `updated:` nem linha "última revisão" em documento: duplica o Git e fica velho.
 - Não revisar doc porque "faz tempo": revise porque uma mudança o tornou errado.
-- Não atualizar CHANGELOG, receipts ou templates retroativamente.
+- Não atualizar CHANGELOG ou templates retroativamente. O marco zero de 2026-12-19 arquivou o histórico sem editá-lo e reiniciou o arquivo ativo; isso não autoriza reescrever o passado.
 - Não expandir um guia com o conteúdo de cada release: isso é trabalho do CHANGELOG.
 - Não tratar o relatório do script como prova de desatualização.

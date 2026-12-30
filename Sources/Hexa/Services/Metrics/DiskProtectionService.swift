@@ -13,6 +13,16 @@ enum DiskEjectState: Equatable {
     case failed(String)
 }
 
+struct DiskEjectResult: Identifiable {
+    let device: String
+    let volumeID: String
+    let volumeUUID: String?
+    let name: String
+    var state: DiskEjectState = .ejecting
+
+    var id: String { device }
+}
+
 final class DiskProtectionService: ObservableObject {
     static let shared = DiskProtectionService()
 
@@ -20,6 +30,7 @@ final class DiskProtectionService: ObservableObject {
     @Published private(set) var excludedVolumes: [String] = []
 
     private var diskReadings: AnyCancellable?
+    private var pending: [String: ActivityCenter.Action] = [:]
 
     private init() {
         reloadExclusions()
@@ -113,22 +124,23 @@ final class DiskProtectionService: ObservableObject {
     }
 
     func state(for disk: DiskDeviceReading) -> DiskEjectState? {
-        states[disk.id]
+        if let device = disk.ejectBSDName, pending[device] != nil { return .ejecting }
+        return states[disk.id]
     }
 
     func ejectAll(_ disks: [DiskDeviceReading]) {
-        ejectableDisks(from: disks).forEach(performEject)
+        startEjection(ejectableDisks(from: disks), all: true)
     }
 
     /// Ejecting a volume ejects its whole physical disk. When that disk has
     /// other mounted volumes, ask first and name them, like the Finder does.
     func eject(_ disk: DiskDeviceReading, aboveIsland: Bool = false) {
-        guard disk.canEject else { return }
+        guard disk.canEject, state(for: disk) != .ejecting else { return }
         let siblings = (SystemMonitor.shared.snapshot.disk?.devices ?? []).filter {
             $0.id != disk.id && $0.ejectBSDName == disk.ejectBSDName
         }
         guard !siblings.isEmpty else {
-            performEject(disk)
+            startEjection([disk])
             return
         }
         let strings = L10n.shared.s
@@ -148,20 +160,33 @@ final class DiskProtectionService: ObservableObject {
                 NSApp.activate(ignoringOtherApps: true)
                 guard alert.runModal() == .alertFirstButtonReturn else { return }
             }
-            self.performEject(disk)
+            self.startEjection([disk])
         }
     }
 
-    private func performEject(_ disk: DiskDeviceReading) {
-        guard disk.canEject else { return }
-        DispatchQueue.main.async {
-            self.states[disk.id] = .ejecting
+    private func startEjection(_ disks: [DiskDeviceReading], all: Bool = false) {
+        let action = ActivityCenter.Action.eject(UUID(), all: all)
+        var results: [DiskEjectResult] = []
+        var targets: [DiskDeviceReading] = []
+        for disk in disks {
+            guard disk.canEject, let device = disk.ejectBSDName, pending[device] == nil else { continue }
+            pending[device] = action
+            states[disk.id] = .ejecting
+            results.append(DiskEjectResult(device: device, volumeID: disk.id, volumeUUID: disk.volumeUUID,
+                                           name: disk.name))
+            targets.append(disk)
         }
+        guard !targets.isEmpty else { return }
+        ActivityCenter.shared.start(action, disks: results)
+        targets.forEach(performEject)
+    }
+
+    private func performEject(_ disk: DiskDeviceReading) {
         let volumeURL = URL(fileURLWithPath: disk.mountPath)
         DispatchQueue.global(qos: .utility).async {
             do {
                 try NSWorkspace.shared.unmountAndEjectDevice(at: volumeURL)
-                self.complete(diskID: disk.id, state: .ready)
+                self.complete(disk: disk, state: .ready)
             } catch {
                 self.ejectWithDiskArbitration(disk, fallbackError: error)
             }
@@ -170,11 +195,11 @@ final class DiskProtectionService: ObservableObject {
 
     private func ejectWithDiskArbitration(_ disk: DiskDeviceReading, fallbackError: Error) {
         guard let ejectBSDName = disk.ejectBSDName else {
-            complete(diskID: disk.id, state: .failed(fallbackError.localizedDescription))
+            complete(disk: disk, state: .failed(fallbackError.localizedDescription))
             return
         }
         guard let session = DASessionCreate(kCFAllocatorDefault) else {
-            complete(diskID: disk.id, state: .failed(fallbackError.localizedDescription))
+            complete(disk: disk, state: .failed(fallbackError.localizedDescription))
             return
         }
         let queue = DispatchQueue(label: "com.hexa.utils.disk-eject.\(ejectBSDName)", qos: .utility)
@@ -182,12 +207,12 @@ final class DiskProtectionService: ObservableObject {
 
         guard let daDisk = DADiskCreateFromBSDName(kCFAllocatorDefault, session, "/dev/\(ejectBSDName)") else {
             DASessionSetDispatchQueue(session, nil)
-            complete(diskID: disk.id, state: .failed(fallbackError.localizedDescription))
+            complete(disk: disk, state: .failed(fallbackError.localizedDescription))
             return
         }
 
         let context = DiskEjectContext(service: self,
-                                       diskID: disk.id,
+                                       target: disk,
                                        session: session,
                                        queue: queue,
                                        disk: daDisk)
@@ -204,14 +229,16 @@ final class DiskProtectionService: ObservableObject {
         var seen = Set<String>()
         return disks.filter { disk in
             guard disk.canEject, let id = disk.ejectBSDName else { return false }
-            guard !protectedDisks.contains(id) else { return false }
+            guard !protectedDisks.contains(id), pending[id] == nil else { return false }
             return seen.insert(id).inserted
         }
     }
 
-    fileprivate func complete(diskID: String, state: DiskEjectState) {
+    fileprivate func complete(disk: DiskDeviceReading, state: DiskEjectState) {
         DispatchQueue.main.async {
-            self.states[diskID] = state
+            guard let device = disk.ejectBSDName, let action = self.pending.removeValue(forKey: device) else { return }
+            self.states[disk.id] = state
+            ActivityCenter.shared.finishEjection(action, device: device, result: state)
         }
     }
 
@@ -226,15 +253,15 @@ final class DiskProtectionService: ObservableObject {
 
 private final class DiskEjectContext {
     weak var service: DiskProtectionService?
-    let diskID: String
+    let target: DiskDeviceReading
     let session: DASession
     let queue: DispatchQueue
     let disk: DADisk
 
-    init(service: DiskProtectionService, diskID: String, session: DASession,
+    init(service: DiskProtectionService, target: DiskDeviceReading, session: DASession,
          queue: DispatchQueue, disk: DADisk) {
         self.service = service
-        self.diskID = diskID
+        self.target = target
         self.session = session
         self.queue = queue
         self.disk = disk
@@ -251,7 +278,7 @@ private func diskUnmountCallback(_ disk: DADisk,
     guard let context else { return }
     if let dissenter {
         let box = Unmanaged<DiskEjectContext>.fromOpaque(context).takeRetainedValue()
-        box.service?.complete(diskID: box.diskID,
+        box.service?.complete(disk: box.target,
                               state: .failed(DiskProtectionService.message(for: dissenter)))
         return
     }
@@ -266,9 +293,9 @@ private func diskEjectCallback(_ disk: DADisk,
     guard let context else { return }
     let box = Unmanaged<DiskEjectContext>.fromOpaque(context).takeRetainedValue()
     if let dissenter {
-        box.service?.complete(diskID: box.diskID,
+        box.service?.complete(disk: box.target,
                               state: .failed(DiskProtectionService.message(for: dissenter)))
     } else {
-        box.service?.complete(diskID: box.diskID, state: .ready)
+        box.service?.complete(disk: box.target, state: .ready)
     }
 }

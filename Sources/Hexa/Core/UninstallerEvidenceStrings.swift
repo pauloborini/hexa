@@ -5,6 +5,13 @@ import Foundation
 
 /// Localized association evidence and recent history strings for the Uninstaller.
 struct UninstallerEvidenceFeatureStrings {
+    let reviewFailed: String
+    let onlyLeftovers: String
+    let reviewCask: String
+    let quitBeforeBrew: String
+    let foldersUnreadable: String
+    let spotlightPartial: String
+    let sizePartial: String
     let serviceNotUnloaded: String
     let leftoversRemain: String
     let selectedAppEvidence: String
@@ -18,6 +25,17 @@ struct UninstallerEvidenceFeatureStrings {
     let historySummaryFormat: String
     let historyRemovedCountFormat: String
     let historyFailedCountFormat: String
+
+    func scanWarning(_ issues: Set<AppUninstaller.ScanIssue>) -> String? {
+        guard !issues.isEmpty else { return nil }
+        return AppUninstaller.ScanIssue.allCases.filter(issues.contains).map { issue in
+            switch issue {
+            case .reading: return foldersUnreadable
+            case .spotlight: return spotlightPartial
+            case .sizing: return sizePartial
+            }
+        }.joined(separator: " ")
+    }
 
     /// Formats a compact single-line summary for one persisted uninstaller history entry.
     func historySummary(
@@ -66,6 +84,13 @@ extension FeatureStrings {
 
 extension UninstallerEvidenceFeatureStrings {
     static let enUS = UninstallerEvidenceFeatureStrings(
+        reviewFailed: "Review failed items",
+        onlyLeftovers: "Leftovers only",
+        reviewCask: "Review all apps in this cask together.",
+        quitBeforeBrew: "Hexa will first ask these apps to quit: %@.",
+        foldersUnreadable: "Some folders could not be read.",
+        spotlightPartial: "Spotlight results may be incomplete.",
+        sizePartial: "Some sizes are incomplete.",
         serviceNotUnloaded: "The service could not be unloaded.",
         leftoversRemain: "The app stays until its selected leftovers are removed.",
         selectedAppEvidence: "Selected app bundle",
@@ -82,6 +107,13 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let ptBR = UninstallerEvidenceFeatureStrings(
+        reviewFailed: "Revisar falhas",
+        onlyLeftovers: "Só resíduos",
+        reviewCask: "Revise juntos todos os apps deste pacote.",
+        quitBeforeBrew: "Antes de continuar, o Hexa vai pedir que estes apps fechem: %@.",
+        foldersUnreadable: "Algumas pastas não puderam ser lidas.",
+        spotlightPartial: "O Spotlight pode ter omitido resultados.",
+        sizePartial: "Alguns tamanhos estão incompletos.",
         serviceNotUnloaded: "Não foi possível descarregar o serviço.",
         leftoversRemain: "O app permanece até que as sobras selecionadas sejam removidas.",
         selectedAppEvidence: "Pacote do app selecionado",
@@ -98,6 +130,13 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let es = UninstallerEvidenceFeatureStrings(
+        reviewFailed: "Revisar fallos",
+        onlyLeftovers: "Solo restos",
+        reviewCask: "Revisa juntas todas las apps de este paquete.",
+        quitBeforeBrew: "Hexa pedirá primero que se cierren estas apps: %@.",
+        foldersUnreadable: "No se pudieron leer algunas carpetas.",
+        spotlightPartial: "Resultados de Spotlight incompletos.",
+        sizePartial: "Algunos tamaños están incompletos.",
         serviceNotUnloaded: "No se pudo descargar el servicio.",
         leftoversRemain: "La app permanece hasta que se eliminen los restos seleccionados.",
         selectedAppEvidence: "Paquete de la app seleccionada",
@@ -114,6 +153,13 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let fr = UninstallerEvidenceFeatureStrings(
+        reviewFailed: "Revoir les échecs",
+        onlyLeftovers: "Résidus seuls",
+        reviewCask: "Vérifiez ensemble toutes les apps de ce paquet.",
+        quitBeforeBrew: "Hexa demandera d’abord la fermeture de ces apps : %@.",
+        foldersUnreadable: "Certains dossiers sont illisibles.",
+        spotlightPartial: "Résultats Spotlight potentiellement incomplets.",
+        sizePartial: "Certaines tailles sont incomplètes.",
         serviceNotUnloaded: "Impossible de décharger le service.",
         leftoversRemain: "L’app reste en place jusqu’à la suppression des éléments résiduels sélectionnés.",
         selectedAppEvidence: "Paquet de l'app sélectionnée",
@@ -130,6 +176,13 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let de = UninstallerEvidenceFeatureStrings(
+        reviewFailed: "Fehler prüfen",
+        onlyLeftovers: "Nur Reste",
+        reviewCask: "Alle Apps dieses Pakets zusammen prüfen.",
+        quitBeforeBrew: "Hexa fordert zuerst diese Apps zum Beenden auf: %@.",
+        foldersUnreadable: "Einige Ordner sind nicht lesbar.",
+        spotlightPartial: "Spotlight-Ergebnisse eventuell unvollständig.",
+        sizePartial: "Einige Größenangaben sind unvollständig.",
         serviceNotUnloaded: "Der Dienst konnte nicht entladen werden.",
         leftoversRemain: "Die App bleibt erhalten, bis die ausgewählten Überreste entfernt wurden.",
         selectedAppEvidence: "Ausgewähltes App-Paket",
@@ -146,6 +199,13 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let it = UninstallerEvidenceFeatureStrings(
+        reviewFailed: "Rivedi errori",
+        onlyLeftovers: "Solo residui",
+        reviewCask: "Controlla insieme tutte le app di questo pacchetto.",
+        quitBeforeBrew: "Prima Hexa chiederà di chiudere queste app: %@.",
+        foldersUnreadable: "Alcune cartelle non sono leggibili.",
+        spotlightPartial: "Possibili risultati incompleti di Spotlight.",
+        sizePartial: "Alcune dimensioni sono incomplete.",
         serviceNotUnloaded: "Impossibile disattivare il servizio.",
         leftoversRemain: "L’app rimane finché non vengono rimossi i residui selezionati.",
         selectedAppEvidence: "Pacchetto dell'app selezionata",
@@ -162,6 +222,13 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let tr = UninstallerEvidenceFeatureStrings(
+        reviewFailed: "Hataları incele",
+        onlyLeftovers: "Yalnızca kalıntılar",
+        reviewCask: "Bu paketin tüm uygulamalarını birlikte inceleyin.",
+        quitBeforeBrew: "Hexa önce şu uygulamaların kapanmasını isteyecek: %@.",
+        foldersUnreadable: "Bazı klasörler okunamadı.",
+        spotlightPartial: "Spotlight sonuçları eksik olabilir.",
+        sizePartial: "Bazı boyutlar eksik.",
         serviceNotUnloaded: "Servis durdurulamadı.",
         leftoversRemain: "Seçilen kalıntılar kaldırılana kadar uygulama yerinde kalır.",
         selectedAppEvidence: "Seçilen uygulama paketi",
@@ -178,6 +245,13 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let ru = UninstallerEvidenceFeatureStrings(
+        reviewFailed: "Проверить ошибки",
+        onlyLeftovers: "Только остатки",
+        reviewCask: "Проверьте все приложения пакета вместе.",
+        quitBeforeBrew: "Сначала Hexa запросит закрытие приложений: %@.",
+        foldersUnreadable: "Некоторые папки недоступны.",
+        spotlightPartial: "Результаты Spotlight могут быть неполными.",
+        sizePartial: "Некоторые размеры неполные.",
         serviceNotUnloaded: "Не удалось выгрузить службу.",
         leftoversRemain: "Приложение останется, пока не будут удалены выбранные остатки.",
         selectedAppEvidence: "Пакет выбранного приложения",
@@ -194,6 +268,13 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let sk = UninstallerEvidenceFeatureStrings(
+        reviewFailed: "Skontrolovať chyby",
+        onlyLeftovers: "Iba zvyšky",
+        reviewCask: "Skontrolujte všetky aplikácie balíka spolu.",
+        quitBeforeBrew: "Hexa najprv požiada o zatvorenie aplikácií: %@.",
+        foldersUnreadable: "Niektoré priečinky sa nedajú prečítať.",
+        spotlightPartial: "Výsledky Spotlight môžu byť neúplné.",
+        sizePartial: "Niektoré veľkosti sú neúplné.",
         serviceNotUnloaded: "Službu sa nepodarilo vypnúť.",
         leftoversRemain: "Aplikácia zostane, kým sa neodstránia vybrané zvyšky.",
         selectedAppEvidence: "Vybraný balík aplikácie",
@@ -210,6 +291,13 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let ja = UninstallerEvidenceFeatureStrings(
+        reviewFailed: "失敗した項目を確認",
+        onlyLeftovers: "残存ファイルのみ",
+        reviewCask: "このパッケージの全アプリをまとめて確認してください。",
+        quitBeforeBrew: "最初に次のアプリに終了を要求します：%@。",
+        foldersUnreadable: "一部のフォルダを読み取れません。",
+        spotlightPartial: "Spotlight の結果が不完全な可能性があります。",
+        sizePartial: "一部のサイズは不完全です。",
         serviceNotUnloaded: "サービスを停止できませんでした。",
         leftoversRemain: "選択した残存ファイルを削除するまでアプリは残ります。",
         selectedAppEvidence: "選択したアプリバンドル",
@@ -226,6 +314,13 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let ko = UninstallerEvidenceFeatureStrings(
+        reviewFailed: "실패 항목 검토",
+        onlyLeftovers: "잔여 파일만",
+        reviewCask: "이 패키지의 모든 앱을 함께 검토하세요.",
+        quitBeforeBrew: "먼저 다음 앱에 종료를 요청합니다: %@.",
+        foldersUnreadable: "일부 폴더를 읽을 수 없습니다.",
+        spotlightPartial: "Spotlight 결과가 불완전할 수 있습니다.",
+        sizePartial: "일부 크기가 불완전합니다.",
         serviceNotUnloaded: "서비스를 중지하지 못했습니다.",
         leftoversRemain: "선택한 잔여 항목을 제거할 때까지 앱이 유지됩니다.",
         selectedAppEvidence: "선택한 앱 번들",
@@ -242,6 +337,13 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let uk = UninstallerEvidenceFeatureStrings(
+        reviewFailed: "Переглянути помилки",
+        onlyLeftovers: "Лише залишки",
+        reviewCask: "Перевірте разом усі програми пакета.",
+        quitBeforeBrew: "Спершу Hexa попросить закрити ці програми: %@.",
+        foldersUnreadable: "Деякі папки недоступні.",
+        spotlightPartial: "Результати Spotlight можуть бути неповними.",
+        sizePartial: "Деякі розміри неповні.",
         serviceNotUnloaded: "Не вдалося вивантажити службу.",
         leftoversRemain: "Програма залишиться, доки не буде видалено вибрані залишки.",
         selectedAppEvidence: "Пакет вибраної програми",
@@ -258,6 +360,13 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let zhHans = UninstallerEvidenceFeatureStrings(
+        reviewFailed: "检查失败项目",
+        onlyLeftovers: "仅残留文件",
+        reviewCask: "请一起检查此软件包中的所有应用。",
+        quitBeforeBrew: "Hexa 将先要求以下应用退出：%@。",
+        foldersUnreadable: "部分文件夹无法读取。",
+        spotlightPartial: "Spotlight 结果可能不完整。",
+        sizePartial: "部分大小不完整。",
         serviceNotUnloaded: "无法卸载该服务。",
         leftoversRemain: "在所选残留项目移除之前，应用会保留。",
         selectedAppEvidence: "已选择的应用包",
@@ -274,6 +383,13 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let zhTW = UninstallerEvidenceFeatureStrings(
+        reviewFailed: "檢查失敗項目",
+        onlyLeftovers: "僅殘留檔案",
+        reviewCask: "請一起檢查此套件中的所有 App。",
+        quitBeforeBrew: "Hexa 會先要求以下 App 結束：%@。",
+        foldersUnreadable: "部分檔案夾無法讀取。",
+        spotlightPartial: "Spotlight 結果可能不完整。",
+        sizePartial: "部分大小不完整。",
         serviceNotUnloaded: "無法卸載該服務。",
         leftoversRemain: "在所選殘留項目移除之前，應用程式會保留。",
         selectedAppEvidence: "已選擇的應用程式套件",
@@ -290,6 +406,13 @@ extension UninstallerEvidenceFeatureStrings {
     )
 
     static let zhHK = UninstallerEvidenceFeatureStrings(
+        reviewFailed: "檢查失敗項目",
+        onlyLeftovers: "僅剩餘檔案",
+        reviewCask: "請一併檢查套件內的所有 App。",
+        quitBeforeBrew: "Hexa 會先要求以下 App 結束：%@。",
+        foldersUnreadable: "部分資料夾無法讀取。",
+        spotlightPartial: "Spotlight 結果可能不完整。",
+        sizePartial: "部分大小不完整。",
         serviceNotUnloaded: "無法卸載該服務。",
         leftoversRemain: "在所選殘留項目移除之前，應用程式會保留。",
         selectedAppEvidence: "已選擇的應用程式套件",

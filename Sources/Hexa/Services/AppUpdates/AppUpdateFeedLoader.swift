@@ -22,9 +22,10 @@ final class AppUpdateFeedLoader: NSObject, URLSessionDataDelegate {
         self.completion = completion
     }
 
-    static func load(_ url: URL, completion: @escaping (AppUpdateFeedSupport.LoadResult) -> Void) {
+    static func load(_ url: URL, scan: AppUpdateScan,
+                     completion: @escaping (AppUpdateFeedSupport.LoadResult) -> Void) {
         load(url, resolve: AppUpdateFeedAddressGuard.systemAddresses,
-             configuration: productionConfiguration(), completion: completion)
+             configuration: productionConfiguration(), scan: scan, completion: completion)
     }
 
     /// Ephemeral session settings for feed reads: no cache, cookies or credentials.
@@ -45,20 +46,22 @@ final class AppUpdateFeedLoader: NSObject, URLSessionDataDelegate {
     /// certificate check before any request is sent, and an answer from a
     /// non-public peer is never used.
     static func load(_ url: URL, resolve: @escaping AppUpdateFeedAddressGuard.Resolver,
-                     configuration: URLSessionConfiguration,
+                     configuration: URLSessionConfiguration, scan: AppUpdateScan? = nil,
                      completion: @escaping (AppUpdateFeedSupport.LoadResult) -> Void) {
         guard AppUpdateFeedSupport.publicURL(url.absoluteString) != nil, let host = url.host else {
             completion(.failed)
             return
         }
         DispatchQueue.global(qos: .utility).async {
-            guard AppUpdateFeedAddressGuard.allowsHost(host, resolve: resolve) else {
+            guard scan?.isCancelled != true, AppUpdateFeedAddressGuard.allowsHost(host, resolve: resolve) else {
                 completion(.failed)
                 return
             }
             let delegate = AppUpdateFeedLoader(resolve: resolve, completion: completion)
             let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-            session.dataTask(with: url).resume()
+            let task = session.dataTask(with: url)
+            if let scan { scan.start(task) }
+            else { task.resume() }
             session.finishTasksAndInvalidate()
         }
     }

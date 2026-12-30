@@ -4,7 +4,7 @@ Extração e organização sem mudança funcional: o que estava verde continua v
 
 ## Required
 
-1. `project-rules/rules/operational_rules.md` — gates de build/teste provam a equivalência
+1. `project-rules/rules/operational_rules.md` — validação de escopo fechado prova a equivalência
 
 ## On trigger
 

@@ -8,8 +8,8 @@ import ServiceManagement
 import SwiftUI
 
 /// Startup Manager, embedded in the workspace: an on-demand inventory of
-/// the user and system launchd roots. The scan runs only when this view
-/// appears or when the user asks for a new one; system items are listed
+/// the user and system launchd roots. The first visit loads the inventory.
+/// Later visits keep the result until a new scan is requested. System items are listed
 /// read-only and only the user's own items can be disabled or restored,
 /// always behind the destructive confirmation below.
 struct StartupManagerView: View {
@@ -45,7 +45,7 @@ struct StartupManagerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task {
-            await service.refresh()
+            if service.phase == .idle { await service.refresh(userRequested: false) }
         }
         .alert(alertTitle,
                isPresented: Binding(get: { pendingAction != nil },
@@ -231,14 +231,21 @@ struct StartupManagerView: View {
     // MARK: List
 
     private var list: some View {
-        OverlayScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(service.filteredEntries) { entry in
-                    entryRow(entry)
+        ScrollViewReader { proxy in
+            OverlayScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(service.filteredEntries) { entry in
+                        entryRow(entry).id(entry.id)
+                    }
                 }
+                .padding(.horizontal, HexaTheme.Spacing.xxl)
+                .padding(.bottom, HexaTheme.Spacing.pageGap)
             }
-            .padding(.horizontal, HexaTheme.Spacing.xxl)
-            .padding(.bottom, HexaTheme.Spacing.pageGap)
+            .onChange(of: service.revealID, initial: true) { _, id in
+                guard let id else { return }
+                proxy.scrollTo(id, anchor: .center)
+                service.revealID = nil
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

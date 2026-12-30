@@ -100,7 +100,7 @@ final class CleanerPassGateTests: XCTestCase {
         manual.items = items
         manual.setPhaseForTesting(.results)
 
-        manual.cleanSelected(escalate: false)
+        manual.cleanSelected()
 
         XCTAssertEqual(manual.phase, .results)
         XCTAssertEqual(manual.items.map(\.id), items.map(\.id))
@@ -126,11 +126,11 @@ final class CleanerPassGateTests: XCTestCase {
         cleaner.items = try makeItems(count: 2)
         cleaner.setPhaseForTesting(.results)
 
-        cleaner.cleanSelected(escalate: false)
+        cleaner.cleanSelected()
         XCTAssertEqual(gate.holder, .manual, "a clean holds the gate while it runs")
 
         XCTAssertEqual(waitForCleanToEnd(cleaner),
-                       .done(movedToTrash: 0, freedPermanently: 0, failed: 2))
+                       .done(freedPermanently: 0, failed: 2))
         XCTAssertNil(gate.holder, "a finished clean gives the gate back")
     }
 }

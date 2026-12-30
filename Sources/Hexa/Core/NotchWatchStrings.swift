@@ -92,7 +92,7 @@ extension FeatureStrings {
             sound: "Play a sound")
         case .ptBR: return NotchWatchStrings(
             title: "Observar",
-            description: "Transforme qualquer parte de qualquer janela em uma atividade ao vivo no Dynamic Island, com aviso quando mudar, terminar ou mostrar o que você espera.",
+            description: "Transforme qualquer parte de qualquer janela em uma atividade ao vivo na Dynamic Island, com aviso quando mudar, terminar ou mostrar o que você espera.",
             setupHint: "Escolha qualquer parte de uma janela, como uma barra de progresso, o status de um build ou um placar. A ilha lê para você e avisa quando mudar.",
             choose: "Escolher área",
             chooseAgain: "Escolher outra área",

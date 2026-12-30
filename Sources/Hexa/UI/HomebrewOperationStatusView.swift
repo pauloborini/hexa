@@ -16,6 +16,7 @@ struct HomebrewOperationStatusView: View {
     var onCancel: () -> Void
     var onClear: () -> Void
     var onOpenTerminal: () -> Void
+    var terminalDisabled = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? HexaTheme.Spacing.s : HexaTheme.Spacing.s) {
@@ -121,6 +122,7 @@ struct HomebrewOperationStatusView: View {
                     Button(l10n.s.homebrewOpenTerminal) {
                         onOpenTerminal()
                     }
+                    .disabled(terminalDisabled)
                     .buttonStyle(HexaActionButtonStyle())
                     Button {
                         copy(terminalFallbackCommand)

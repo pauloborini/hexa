@@ -592,7 +592,7 @@ struct NotchSettings: View {
                 }
             }
             HexaSection(editor.destinations) {
-                destination(text.panel, symbol: "bubble.middle.top", value: $appPanel)
+                destination(editor.iconClick, symbol: "bubble.middle.top", value: $appPanel)
                 Text(editor.appPanelHint).font(.hexa(.label)).foregroundStyle(HexaTheme.fgSecondary)
                 destination(experience.captureControlsLabel, symbol: "camera.viewfinder", value: $captureControls)
             }

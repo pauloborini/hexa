@@ -28,6 +28,8 @@ enum AppFeature: String, CaseIterable {
     case dockDisplayLock, menuBarHiding
     // Window positioning via global shortcuts, interactive grid and magnetic edge snap.
     case windowManager
+    // Input locked and displays black while the Mac is wiped down.
+    case cleaningMode
     // Dynamic Island, then its extensions
     case notch, notchCalendar, notchNotifications, notchGestures, notchTimer, notchAccessories, notchLyrics,
          notchQueue, notchLiveEqualizer, notchDownloads, notchWatch
@@ -88,7 +90,8 @@ extension AppFeature {
         case .keepAwake, .brightness:
             return .energyDisplay
         case .mediaTools, .cleaner, .maintenanceTasks, .uninstaller, .appUpdates, .killProcess, .portManager,
-             .startupManager, .screenshot, .screenOCR, .dockDisplayLock, .menuBarHiding, .windowManager:
+             .startupManager, .screenshot, .screenOCR, .dockDisplayLock, .menuBarHiding, .windowManager,
+             .cleaningMode:
             return .tools
         case .notch, .notchCalendar, .notchNotifications, .notchGestures, .notchTimer, .notchAccessories,
              .notchLyrics, .notchQueue, .notchLiveEqualizer, .notchDownloads, .notchWatch:
@@ -128,6 +131,7 @@ extension AppFeature {
         case .dockDisplayLock: return "panel-bottom"
         case .menuBarHiding: return "menubar.dock.rectangle"
         case .windowManager: return "layout-grid"
+        case .cleaningMode: return "lock.display"
         case .monitorCPU: return "cpu"
         case .monitorGPU: return "rectangle.connected.to.line.below"
         case .monitorMemory: return "memorychip"
@@ -176,7 +180,7 @@ extension AppFeature {
         case .windowManager: return [DefaultsKey.windowLayoutShortcutsEnabled, DefaultsKey.windowEdgeSnapEnabled]
         case .mixer, .keepAwake, .mediaTools, .cleaner, .maintenanceTasks, .uninstaller, .appUpdates, .killProcess,
              .portManager, .startupManager, .screenshot, .screenOCR, .monitorCPU, .monitorGPU, .monitorMemory,
-             .monitorNetwork, .monitorDisk, .monitorPower, .connectedDevices, .fanControl:
+             .monitorNetwork, .monitorDisk, .monitorPower, .connectedDevices, .fanControl, .cleaningMode:
             return []
         }
     }
@@ -226,9 +230,9 @@ extension AppFeature {
         // The end of a timed or battery-limited session is a notification.
         case .keepAwake: return [.accessibility, .notifications]
         case .brightness: return [.accessibility]
+        case .cleaner: return [.fullDiskAccess, .filesAndFolders, .notifications]
         // Finder moves the items the Trash call cannot; Terminal runs the brew
         // commands that ask for a password.
-        case .cleaner: return [.fullDiskAccess, .filesAndFolders, .notifications, .automationFinder]
         case .uninstaller: return [.fullDiskAccess, .automationFinder, .automationTerminal]
         case .appUpdates: return [.appManagement, .automationTerminal]
         case .mixer: return [.audioCapture, .accessibility]
@@ -247,6 +251,8 @@ extension AppFeature {
         case .menuBarHiding: return [.accessibility]
         // Reading and repositioning external windows via AXUIElement and passive drag tap.
         case .windowManager: return [.accessibility]
+        // An event tap that swallows input is Accessibility work.
+        case .cleaningMode: return [.accessibility]
         case .mediaTools, .maintenanceTasks, .monitorCPU, .monitorGPU, .monitorMemory, .monitorNetwork, .monitorDisk,
              .connectedDevices, .fanControl, .killProcess, .portManager, .startupManager:
             return []
@@ -308,7 +314,8 @@ extension AppFeature {
              .monitorCPU, .monitorGPU, .monitorMemory, .monitorNetwork, .monitorDisk, .monitorPower,
              .connectedDevices:
             return true
-        case .killProcess, .portManager, .startupManager, .dockDisplayLock, .menuBarHiding, .windowManager, .fanControl:
+        case .killProcess, .portManager, .startupManager, .dockDisplayLock, .menuBarHiding, .windowManager, .fanControl,
+             .cleaningMode:
             return false
         }
     }

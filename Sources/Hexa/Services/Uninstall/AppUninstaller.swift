@@ -15,7 +15,7 @@ import Security
 /// package-managed app is delegated to its package manager before the remaining
 /// choices go to the Trash.
 final class AppUninstaller: ObservableObject {
-    static let shared = AppUninstaller()
+    static let shared = AppUninstaller(activities: .shared)
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "hexa",
                                     category: "uninstaller")
 
@@ -166,7 +166,13 @@ final class AppUninstaller: ObservableObject {
         return formatter.localizedString(for: date, relativeTo: referenceDate)
     }
 
-    @Published private(set) var phase: Phase = .empty
+    @Published private(set) var phase: Phase = .empty {
+        didSet {
+            if case let .done(moved, freed, failed) = phase {
+                activities?.update(.uninstall, failed.isEmpty ? .completed : (moved + freed > 0 ? .partial : .failed))
+            }
+        }
+    }
     @Published private(set) var targets: [Target] = []
     @Published private(set) var errorMessage: String?
     @Published var items: [Leftover] = []
@@ -179,15 +185,15 @@ final class AppUninstaller: ObservableObject {
     private var targetStates: [TargetState] = []
     private var homebrewRemovalSize: Int64 = 0
     private var homebrewRemovedApplicationPaths = Set<String>()
-    private var homebrewAppsCountedInHistory = false
+    private var pendingHomebrewApplications = Set<String>()
     private var homebrewRemovalObservation: AnyCancellable?
     private var pendingHomebrewTerminalConfirmation: HomebrewRemovalConfirmation?
     /// The package batch whose `brew uninstall` the user was sent to finish
     /// in Terminal; the screen offers to recheck and go on with the leftovers.
     @Published private(set) var homebrewAwaitingTerminal = false
-    /// Names of target apps that did not quit when asked. Removal waits for a
-    /// second answer before force quitting them.
-    @Published private(set) var appsThatDidNotQuit: [String] = []
+    @Published private(set) var pendingForceQuit: ForceQuitConfirmation?
+    @Published private(set) var scanIssues = Set<ScanIssue>()
+    private var attemptedTargets: [Target] = []
     @Published private(set) var removalNotices = Set<UninstallerSupport.RemovalNotice>()
     private var scanCancellation: UninstallerSupport.ScanCancellation?
 
@@ -203,6 +209,19 @@ final class AppUninstaller: ObservableObject {
         var homebrewPackage: HomebrewPackage?
 
         var key: String { target.url.standardizedFileURL.path }
+    }
+
+    enum ScanIssue: CaseIterable {
+        case reading, spotlight, sizing
+    }
+
+    /// Shared only by the serial work of one scan, discarded after publishing.
+    private final class ScanInventory {
+        var issues = Set<ScanIssue>()
+        var applications: [URL] = []
+        var identifiers: [(url: URL, bundleID: String)] = []
+        var namesByPath: [String: [String]] = [:]
+        var signatures: [String: (teamIDs: Set<String>, groupIDs: Set<String>, readable: Bool)] = [:]
     }
 
     private struct ScanOutcome {
@@ -222,7 +241,10 @@ final class AppUninstaller: ObservableObject {
         var evidenceFromContainerMetadata = false
     }
 
-    init(historyStore: OperationHistoryStore = .shared) {
+    private let activities: ActivityCenter?
+
+    init(historyStore: OperationHistoryStore = .shared, activities: ActivityCenter? = nil) {
+        self.activities = activities
         self.historyStore = historyStore
     }
 
@@ -267,7 +289,7 @@ final class AppUninstaller: ObservableObject {
         removedCount: Int
     ) {
         let entry = Self.makeHistoryEntry(
-            targets: targets,
+            targets: attemptedTargets,
             movedToTrash: movedToTrash,
             freedPermanently: freedPermanently,
             failed: failed,
@@ -285,9 +307,16 @@ final class AppUninstaller: ObservableObject {
         item.targetURL?.standardizedFileURL.path
     }
 
+    private var selectedBundleKeys: Set<String> {
+        Set(items.compactMap { item -> String? in
+            guard item.include, item.category == .app, let key = targetKey(for: item),
+                  item.url.standardizedFileURL.path == key else { return nil }
+            return key
+        })
+    }
+
     var selectedHomebrewPackages: [HomebrewPackage] {
-        let selectedTargetKeys = Set(items.filter { $0.category == .app && $0.include }
-            .compactMap { targetKey(for: $0) })
+        let selectedTargetKeys = selectedBundleKeys
         guard !selectedTargetKeys.isEmpty else { return [] }
         return Self.uniqueHomebrewPackages(
             targetPackages: targetStates.map { HomebrewTargetPackage(targetPath: $0.key, package: $0.homebrewPackage) },
@@ -303,6 +332,11 @@ final class AppUninstaller: ObservableObject {
         return status.action == .uninstall
             && !selectedIDs.isDisjoint(with: Set(status.packages.map(\.id)))
             && status.isActive
+    }
+
+    var selectionLocked: Bool {
+        isRemoving || homebrewAwaitingTerminal || (homebrewRemovalObservation != nil &&
+            HomebrewManager.shared.awaitingDecision)
     }
 
     var isRemoving: Bool {
@@ -356,10 +390,20 @@ final class AppUninstaller: ObservableObject {
     struct HomebrewRemovalConfirmation {
         let packages: [HomebrewPackage]
         let targetPathsByPackage: [String: [String]]
-        let selectedIDs: Set<UUID>
+        let review: QuitConfirmation
 
         var packageDisplayNames: String {
             packages.map(\.displayName).joined(separator: ", ")
+        }
+
+        func message(_ strings: Strings) -> String {
+            var text = String(format: strings.homebrewConfirmUninstallBodyFormat, packageDisplayNames)
+            text += "\n" + targetPathsByPackage.values.flatMap { $0 }.sorted().joined(separator: "\n")
+            if !review.apps.isEmpty {
+                text += "\n\n" + String(format: FeatureStrings.uninstallerEvidence(L10n.shared.language).quitBeforeBrew,
+                                          review.names)
+            }
+            return text
         }
     }
 
@@ -367,15 +411,34 @@ final class AppUninstaller: ObservableObject {
         guard phase == .results, !isRemoving else { return nil }
         let packages = selectedHomebrewPackages
         guard !packages.isEmpty else { return nil }
-        let selectedTargetKeys = Set(items.filter { $0.category == .app && $0.include }
-            .compactMap { targetKey(for: $0) })
+        let selectedTargetKeys = selectedBundleKeys
         guard let targetPaths = Self.homebrewConfirmationTargetPaths(
             targetPackages: targetStates.map { HomebrewTargetPackage(targetPath: $0.key, package: $0.homebrewPackage) },
             packages: packages,
             selectedTargetKeys: selectedTargetKeys) else { return nil }
+        guard caskArtifactsAreReviewed(packages, targetPaths: targetPaths) else { return nil }
         return HomebrewRemovalConfirmation(packages: packages,
                                            targetPathsByPackage: targetPaths,
-                                           selectedIDs: Set(items.filter(\.include).map(\.id)))
+                                           review: quitConfirmation)
+    }
+
+    private func caskArtifactsAreReviewed(_ packages: [HomebrewPackage], targetPaths: [String: [String]]) -> Bool {
+        packages.allSatisfy { package in
+            let paths = Set(targetPaths[package.id] ?? [])
+            let names = Set(package.caskAppPaths.map { URL(fileURLWithPath: $0).lastPathComponent })
+            guard !paths.isEmpty, Set(package.caskAppNames).isSubset(of: names) else { return false }
+            for path in package.caskAppPaths {
+                let url = URL(fileURLWithPath: path)
+                if UninstallerSupport.isConfirmedAbsent(at: url) { continue }
+                guard paths.contains(url.resolvingSymlinksInPath().standardizedFileURL.path) else { return false }
+            }
+            return paths.allSatisfy { path in
+                guard let state = targetStates.first(where: { $0.key == path }) else { return false }
+                return UninstallerSupport.isConfirmedAbsent(at: state.target.url)
+                    || Self.applicationIdentityMatches(state.target.url, appIdentity: state.fileIdentity,
+                                                       infoIdentity: state.infoIdentity)
+            }
+        }
     }
 
     // MARK: - Selection & scan
@@ -399,7 +462,9 @@ final class AppUninstaller: ObservableObject {
     }
 
     func reportInvalidHomebrewConfirmation() {
-        errorMessage = L10n.shared.s.uninstallerConfirmationExpired
+        let strings = FeatureStrings.uninstallerEvidence(L10n.shared.language)
+        let names = Set(selectedHomebrewPackages.flatMap(\.caskAppNames)).sorted()
+        errorMessage = strings.reviewCask + " " + names.joined(separator: ", ")
     }
 
     /// Reads one app bundle and starts scanning for its leftovers.
@@ -433,16 +498,19 @@ final class AppUninstaller: ObservableObject {
             return false
         }
 
+        clearRemovalState()
         scanCancellation?.cancel()
         homebrewRemovalObservation?.cancel()
         homebrewRemovalObservation = nil
+        scanIssues = []
+        attemptedTargets = []
         removalNotices = []
         homebrewRemovalSize = 0
         homebrewRemovedApplicationPaths = []
-        homebrewAppsCountedInHistory = false
+        pendingHomebrewApplications = []
         pendingHomebrewTerminalConfirmation = nil
         homebrewAwaitingTerminal = false
-        appsThatDidNotQuit = []
+        pendingForceQuit = nil
         items = []
         allowedRemovalPaths = []
         errorMessage = nil
@@ -472,20 +540,38 @@ final class AppUninstaller: ObservableObject {
         // same apps, so only this scan can deliver results.
         let cancellation = UninstallerSupport.ScanCancellation()
         scanCancellation = cancellation
+        activities?.start(.uninstallScan, detail: targets.map(\.name).joined(separator: ", ")) { [weak self] in
+            self?.reset()
+        }
         phase = .scanning
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let inventory = ScanInventory()
+            var ownedByTarget: [String: Set<String>] = [:]
+            for state in states {
+                guard !cancellation.isCancelled else { return }
+                ownedByTarget[state.key] = Self.allBundleIDs(in: state.target.url, fm: .default, cancellation: cancellation)
+            }
+            let ids = Set(ownedByTarget.values.flatMap { $0 })
+            inventory.applications = Self.knownApplicationURLs(
+                candidateBundleIDs: ids, cancellation: cancellation,
+                onEnumerationError: { inventory.issues.insert(.reading) })
+            inventory.identifiers = Self.applicationBundleIdentifiers(in: inventory.applications, cancellation: cancellation)
             var outcomes: [ScanOutcome] = []
             for state in states {
                 guard !cancellation.isCancelled else { return }
-                if let outcome = Self.scanOutcome(for: state, cancellation: cancellation) {
+                if let outcome = Self.scanOutcome(for: state, inventory: inventory,
+                                                  ownedBundleIDs: ownedByTarget[state.key] ?? [],
+                                                  cancellation: cancellation) {
                     outcomes.append(outcome)
                 }
             }
             guard !cancellation.isCancelled, outcomes.count == states.count else { return }
             let merged = Self.mergedLeftovers(from: outcomes)
+            let issues = inventory.issues
             DispatchQueue.main.async {
                 guard let self, self.scanIsCurrent(outcomes, cancellation: cancellation) else { return }
+                self.scanIssues = issues
                 self.resolveHomebrewPackages(outcomes: outcomes,
                                              states: outcomes.map(\.state),
                                              merged: merged,
@@ -500,30 +586,25 @@ final class AppUninstaller: ObservableObject {
     /// Everything here is user-requested work already running on the scan
     /// queue; nothing schedules or repeats it afterwards.
     private static func scanOutcome(for state: TargetState,
+                                    inventory: ScanInventory,
+                                    ownedBundleIDs: Set<String>,
                                     cancellation: UninstallerSupport.ScanCancellation) -> ScanOutcome? {
         let selectedURL = state.target.url
         guard let bundleID = state.target.bundleID else { return nil }
-        let ownedBundleIDs = allBundleIDs(in: selectedURL, fm: .default, cancellation: cancellation)
-        guard !cancellation.isCancelled else { return nil }
-        // Where the bundle sits does not decide whether its Library data
-        // is its own. A second installed copy still blocks the claim.
-        let knownApplications = knownApplicationURLs(candidateBundleIDs: ownedBundleIDs, cancellation: cancellation)
-        guard !cancellation.isCancelled else { return nil }
-        let knownApplicationIDs = applicationBundleIdentifiers(in: knownApplications, cancellation: cancellation)
-        guard !cancellation.isCancelled else { return nil }
         let exclusiveBundleIDs = exclusiveOwnedBundleIDs(
             in: selectedURL, candidates: ownedBundleIDs,
-            knownApplicationIDs: knownApplicationIDs, cancellation: cancellation)
+            knownApplicationIDs: inventory.identifiers, requiresCurrentOwnership: false, cancellation: cancellation)
         guard !cancellation.isCancelled else { return nil }
         let signing = signingIdentity(in: selectedURL, requireValidSignature: true, cancellation: cancellation)
         guard !cancellation.isCancelled else { return nil }
         let exclusiveGroupIDs = exclusiveGroupIDs(
             signing.groupIDs, selectedTeamIDs: signing.teamIDs,
-            selectedURL: selectedURL, knownApplications: knownApplications, cancellation: cancellation)
+            selectedURL: selectedURL, knownApplications: inventory.applications,
+            inventory: inventory, cancellation: cancellation)
         guard !cancellation.isCancelled else { return nil }
         let notices = UninstallerSupport.removalNotices(in: selectedURL)
         guard !cancellation.isCancelled else { return nil }
-        let found = collect(appURL: selectedURL,
+        let found = collect(appURL: selectedURL, inventory: inventory,
                             primaryBundleID: bundleID,
                             exclusiveBundleIDs: exclusiveBundleIDs,
                             teamIDs: signing.teamIDs,
@@ -619,40 +700,56 @@ final class AppUninstaller: ObservableObject {
         targetStates = states
         allowedRemovalPaths = Set(merged.map { $0.url.standardizedFileURL.path })
         scanCancellation = nil
+        activities?.update(.uninstallScan, scanIssues.isEmpty ? .completed : .partial)
         phase = .results
     }
 
     func setInclude(_ include: Bool, for id: UUID) {
-        guard !isRemoving else { return }
+        guard !selectionLocked else { return }
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         items[index].include = include
     }
 
     func selectAll() {
-        guard !isRemoving else { return }
+        guard !selectionLocked else { return }
         for index in items.indices { items[index].include = true }
     }
 
     func selectNone() {
-        guard !isRemoving else { return }
+        guard !selectionLocked else { return }
         for index in items.indices { items[index].include = false }
+    }
+
+    private func clearRemovalState() {
+        if homebrewAwaitingTerminal || homebrewRemovalObservation != nil {
+            let manager = HomebrewManager.shared
+            if manager.operationStatus?.action == .uninstall { cancelHomebrewContinuation() }
+        }
+        activities?.dismiss(.uninstallScan)
+        activities?.dismiss(.uninstall)
+        activities?.update(.uninstallScan, .cancelled)
+        activities?.update(.uninstall, .cancelled)
+        recordPartialHomebrewRemoval()
     }
 
     func reset() {
         guard !isRemoving else { return }
+        clearRemovalState()
         scanCancellation?.cancel()
         scanCancellation = nil
         targets = []
         targetStates = []
+        scanIssues = []
+        attemptedTargets = []
         removalNotices = []
         homebrewRemovalSize = 0
         homebrewRemovedApplicationPaths = []
-        homebrewAppsCountedInHistory = false
+        pendingHomebrewApplications = []
         homebrewRemovalObservation?.cancel()
         homebrewRemovalObservation = nil
         pendingHomebrewTerminalConfirmation = nil
         homebrewAwaitingTerminal = false
-        appsThatDidNotQuit = []
+        pendingForceQuit = nil
         items = []
         allowedRemovalPaths = []
         errorMessage = nil
@@ -663,8 +760,7 @@ final class AppUninstaller: ObservableObject {
 
     /// Target apps whose bundle is part of the current removal selection.
     private func targetStatesQuitBySelection() -> [TargetState] {
-        let keys = Set(items.filter { $0.category == .app && $0.include }
-            .compactMap { targetKey(for: $0) })
+        let keys = selectedBundleKeys
         return targetStates.filter { keys.contains($0.key) }
     }
 
@@ -682,61 +778,127 @@ final class AppUninstaller: ObservableObject {
         }
     }
 
-    /// Names of the running apps a removal of the current selection would
-    /// quit. Only a selected app bundle (or something inside it) quits them;
-    /// leftovers alone never touch a process.
-    var appsQuitBySelection: [String] {
-        let states = targetStatesQuitBySelection()
-        guard !states.isEmpty else { return [] }
-        return runningTargetApplications(in: states).map { app in
-            app.localizedName ?? states.first?.target.name ?? ""
+    struct QuitConfirmation {
+        let selectedIDs: Set<UUID>
+        let apps: [NSRunningApplication]
+
+        func covers(_ current: QuitConfirmation) -> Bool {
+            selectedIDs == current.selectedIDs && current.apps.allSatisfy { app in
+                apps.contains { !$0.isTerminated && $0.isEqual(app) && $0.launchDate == app.launchDate }
+            }
+        }
+
+        var names: String {
+            apps.map { $0.localizedName ?? $0.bundleURL?.lastPathComponent ?? String($0.processIdentifier) }
+                .joined(separator: ", ")
         }
     }
 
-    /// `quitConfirmed` is the user's yes to quitting the running apps; without
-    /// it a selection that needs one of them closed does nothing.
-    func removeSelected(quitConfirmed: Bool = false) {
-        guard phase == .results, !isRemoving else { return }
+    struct ForceQuitConfirmation {
+        let id = UUID()
+        let review: QuitConfirmation
+        let homebrew: HomebrewRemovalConfirmation?
+    }
+
+    var quitConfirmation: QuitConfirmation {
+        QuitConfirmation(selectedIDs: Set(items.filter(\.include).map(\.id)),
+                         apps: runningTargetApplications(in: targetStatesQuitBySelection()))
+    }
+
+    func removeSelected(review: QuitConfirmation) {
+        beginRemoval(review: review, homebrew: nil, force: false)
+    }
+
+    func removeSelectedWithHomebrew(confirmation: HomebrewRemovalConfirmation) {
+        beginRemoval(review: confirmation.review, homebrew: confirmation, force: false)
+    }
+
+    private func beginRemoval(review: QuitConfirmation, homebrew: HomebrewRemovalConfirmation?, force: Bool) {
+        guard phase == .results, !selectionLocked, !review.selectedIDs.isEmpty else {
+            if force { activities?.update(.uninstall, .failed) }
+            return
+        }
+        let current = quitConfirmation
+        guard review.covers(current),
+              homebrew != nil || selectedHomebrewPackages.isEmpty,
+              homebrew == nil || (!HomebrewManager.shared.isBusy
+                  && homebrewRemovalConfirmation?.targetPathsByPackage == homebrew?.targetPathsByPackage) else {
+            if force { activities?.update(.uninstall, .failed) }
+            errorMessage = L10n.shared.s.uninstallerConfirmationExpired
+            return
+        }
+        let chosen = items.filter(\.include)
+        let pendingApps = pendingHomebrewApplications
+        let keys = Set(chosen.compactMap { targetKey(for: $0) }).union(pendingApps)
+        let bundleKeys = selectedBundleKeys.union(pendingApps)
+        let label = FeatureStrings.uninstallerEvidence(L10n.shared.language).onlyLeftovers
+        attemptedTargets = targetStates.filter { keys.contains($0.key) }.map { state in
+            let app = state.target
+            guard !bundleKeys.contains(state.key) else { return app }
+            return Target(name: "\(app.name) (\(label))", bundleID: app.bundleID, url: app.url, icon: app.icon)
+        }
+        errorMessage = nil
+        pendingForceQuit = nil
+        activities?.dismiss(.uninstallScan)
+        activities?.start(.uninstall, detail: attemptedTargets.map(\.name).joined(separator: ", "))
+        guard !current.apps.isEmpty else {
+            proceedWithRemoval(homebrew: homebrew)
+            return
+        }
+        phase = .removing
+        for app in review.apps where !app.isTerminated {
+            if force { app.forceTerminate() } else { app.terminate() }
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let deadline = Date().addingTimeInterval(2.5)
+            while Date() < deadline && current.apps.contains(where: { !$0.isTerminated }) {
+                Thread.sleep(forTimeInterval: 0.1)
+            }
+            DispatchQueue.main.async {
+                guard let self, self.phase == .removing else { return }
+                self.phase = .results
+                let remaining = self.quitConfirmation
+                guard current.covers(remaining) else {
+                    self.activities?.update(.uninstall, .failed)
+                    self.errorMessage = L10n.shared.s.uninstallerConfirmationExpired
+                    return
+                }
+                if !remaining.apps.isEmpty {
+                    self.activities?.update(.uninstall, .waiting)
+                    self.pendingForceQuit = ForceQuitConfirmation(review: remaining, homebrew: homebrew)
+                } else {
+                    self.proceedWithRemoval(homebrew: homebrew)
+                }
+            }
+        }
+    }
+
+    private func proceedWithRemoval(homebrew: HomebrewRemovalConfirmation?) {
+        if let homebrew {
+            startHomebrew(confirmation: homebrew)
+        } else {
+            removeFiles()
+        }
+    }
+
+    private func removeFiles() {
+        guard phase == .results, !isRemoving, selectedHomebrewPackages.isEmpty,
+              runningTargetApplications(in: targetStatesQuitBySelection()).isEmpty else {
+            errorMessage = L10n.shared.s.uninstallerConfirmationExpired
+            recordPartialHomebrewRemoval()
+            return
+        }
         let chosen = items.filter(\.include)
         guard !chosen.isEmpty else { return }
-        // Only moving a bundle needs its app closed.
-        let statesToQuit = targetStatesQuitBySelection()
-        let runningAppsToTerminate = runningTargetApplications(in: statesToQuit)
-        guard runningAppsToTerminate.isEmpty || quitConfirmed else { return }
-        appsThatDidNotQuit = []
         phase = .removing
-        runningAppsToTerminate.forEach { $0.terminate() }
-
         let allowedPaths = allowedRemovalPaths
         let states = targetStates
         let alreadyFreed = homebrewRemovalSize
         let packageRemovedApplicationPaths = homebrewRemovedApplicationPaths
-        let countPendingHomebrewApps = !homebrewAppsCountedInHistory
+        let pendingApps = pendingHomebrewApplications
         let adminPrompt = L10n.shared.s.uninstallerAdminUnloadPrompt
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            if !runningAppsToTerminate.isEmpty {
-                let deadline = Date().addingTimeInterval(2.5)
-                while Date() < deadline {
-                    let stillRunning = runningAppsToTerminate.filter { !$0.isTerminated }
-                    if stillRunning.isEmpty { break }
-                    Thread.sleep(forTimeInterval: 0.1)
-                }
-                // An app still open may be asking to save a document. Nothing
-                // moves; force quitting waits for a second answer.
-                let stillRunning = runningAppsToTerminate.filter { !$0.isTerminated }
-                if !stillRunning.isEmpty {
-                    DispatchQueue.main.async {
-                        guard let self, self.phase == .removing else { return }
-                        self.phase = .results
-                        self.appsThatDidNotQuit = stillRunning.map {
-                            $0.localizedName ?? $0.bundleURL?.deletingPathExtension().lastPathComponent ?? ""
-                        }.filter { !$0.isEmpty }
-                    }
-                    return
-                }
-            }
-
             let fallbackTargetKey = states.count == 1 ? states[0].key : nil
             let keyForItem: (Leftover) -> String? = { item in
                 item.targetURL?.standardizedFileURL.path ?? fallbackTargetKey
@@ -761,10 +923,29 @@ final class AppUninstaller: ObservableObject {
             var targetKeysWithChosenItems = Set<String>()
 
             for state in states {
-                let targetChosen = chosen.filter { keyForItem($0) == state.key }
+                var targetChosen = chosen.filter { keyForItem($0) == state.key }
                 guard !targetChosen.isEmpty else { continue }
                 targetKeysWithChosenItems.insert(state.key)
                 let targetURL = state.target.url
+                if let link = state.installLink,
+                   let index = targetChosen.firstIndex(where: {
+                       $0.url.standardizedFileURL.path == link.url.standardizedFileURL.path
+                   }) {
+                    // An alias in a retry is a separate selection, even alongside other leftovers.
+                    let alias = targetChosen.remove(at: index)
+                    if UninstallerSupport.isConfirmedAbsent(at: targetURL),
+                       UninstallerSupport.installLinkIsStillTheOne(link.url, identity: link.identity) {
+                        Self.trashInstallLinkIfBundleIsGone(link, failed: &failed,
+                                                            trash: { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) },
+                                                            finderTrash: { AppUninstaller.trashViaFinder($0) })
+                        if UninstallerSupport.isConfirmedAbsent(at: link.url) {
+                            outcomes.append(.movedToTrash(size: 0))
+                        }
+                    } else if !UninstallerSupport.isConfirmedAbsent(at: link.url) {
+                        failed.append(alias.failed(because: .safetyGuard))
+                    }
+                    guard !targetChosen.isEmpty else { continue }
+                }
                 let candidateBundleIDs = Set(targetChosen.compactMap(\.ownerBundleID))
                 let candidateGroupIDs = Set(targetChosen.compactMap(\.ownerGroupID))
                 let evidenceBundleIDs = Set(targetChosen.compactMap(\.evidenceBundleID))
@@ -837,14 +1018,18 @@ final class AppUninstaller: ObservableObject {
                                             allowedPaths: allowedPaths,
                                             targetURL: targetURL)
                 }
+                let removeAlias = pendingApps.contains(state.key) || targetChosen.contains { $0.category == .app }
                 let removal = Self.removeChosen(targetChosen, keepsOwnership: keepsOwnership,
                                                 isStillSafe: isStillSafe,
-                                                installLink: state.installLink,
+                                                installLink: removeAlias ? state.installLink : nil,
                                                 runAdmin: { targets in
                     guard let command = UninstallerSupport.privilegedBootoutCommand(targets: targets) else {
                         return false
                     }
-                    return AdminShell.runSync(command, prompt: adminPrompt)
+                    DispatchQueue.main.async { [weak self] in self?.activities?.update(.uninstall, .waiting) }
+                    let granted = AdminShell.runSync(command, prompt: adminPrompt)
+                    DispatchQueue.main.async { [weak self] in self?.activities?.update(.uninstall, .running) }
+                    return granted
                 })
                 outcomes.append(contentsOf: removal.outcomes)
                 failed.append(contentsOf: removal.failed)
@@ -853,7 +1038,7 @@ final class AppUninstaller: ObservableObject {
             // When Homebrew took the whole selected payload of a target, there
             // is no target batch left for removeChosen to clean the install
             // alias. The alias still goes only after the bundle is gone.
-            for state in states where packageRemovedApplicationPaths.contains(state.key)
+            for state in states where pendingApps.contains(state.key)
                 && !targetKeysWithChosenItems.contains(state.key) {
                 Self.trashInstallLinkIfBundleIsGone(state.installLink, failed: &failed,
                                                     trash: { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) },
@@ -864,23 +1049,13 @@ final class AppUninstaller: ObservableObject {
             let trashedCount = outcomes.reduce(into: 0) { count, outcome in
                 if case .movedToTrash = outcome { count += 1 }
             }
-            let chosenAppTargetKeys = Set(chosen.filter { $0.category == .app }.compactMap(keyForItem))
-            let homebrewRemovedAppsCount = countPendingHomebrewApps
-                ? states.filter {
-                    packageRemovedApplicationPaths.contains($0.key) && !chosenAppTargetKeys.contains($0.key)
-                        && UninstallerSupport.isConfirmedAbsent(at: $0.target.url)
-                }.count
-                : 0
-            let removedCount = trashedCount + homebrewRemovedAppsCount
             DispatchQueue.main.async {
                 // The user may have dismissed the flow while files moved.
                 guard let self, self.phase == .removing else { return }
                 let kept = Self.leftoversKeptAfterRemoval(failed)
                 self.items = kept.items
                 self.allowedRemovalPaths = kept.allowedPaths
-                if homebrewRemovedAppsCount > 0 {
-                    self.homebrewAppsCountedInHistory = true
-                }
+                let removedCount = trashedCount + self.consumeHomebrewRemovedAppsCount()
                 self.recordCompletedRemovalHistory(
                     movedToTrash: totals.movedToTrash,
                     freedPermanently: totals.freedPermanently,
@@ -896,32 +1071,28 @@ final class AppUninstaller: ObservableObject {
 
     /// The second answer for apps that did not quit: force quit them (unsaved
     /// changes are lost) and go on with the removal.
-    func forceQuitAndRemove() {
-        guard phase == .results, !appsThatDidNotQuit.isEmpty,
-              items.contains(where: { $0.category == .app && $0.include }) else { return }
-        appsThatDidNotQuit = []
-        runningTargetApplications(in: targetStatesQuitBySelection()).forEach { $0.forceTerminate() }
-        removeSelected(quitConfirmed: true)
+    func forceQuitAndRemove(_ confirmation: ForceQuitConfirmation) {
+        guard pendingForceQuit?.id == confirmation.id else { return }
+        pendingForceQuit = nil
+        beginRemoval(review: confirmation.review, homebrew: confirmation.homebrew, force: true)
     }
 
-    /// Leaves the apps that did not quit running; nothing was removed.
     func keepRunningApps() {
-        appsThatDidNotQuit = []
+        if pendingForceQuit != nil { activities?.update(.uninstall, .cancelled) }
+        pendingForceQuit = nil
     }
 
-    /// Runs the removal again for the leftovers that failed last time, and only
-    /// them. Does nothing unless the last removal ended with failures.
+    /// Return only failed paths for explicit review before another attempt.
     func retryFailed() {
-        // While a Homebrew package is selected, the Homebrew flow owns removals, as in the UI.
-        guard case let .done(_, _, failed) = phase, !failed.isEmpty, !isRemoving,
-              selectedHomebrewPackages.isEmpty else { return }
+        activities?.dismiss(.uninstall)
+        guard case let .done(_, _, failed) = phase, !failed.isEmpty, !isRemoving else { return }
         let kept = Self.leftoversKeptAfterRemoval(failed)
         items = kept.items
         allowedRemovalPaths = kept.allowedPaths
-        // The size the first run freed is already reported in its done state.
+        selectNone()
         homebrewRemovalSize = 0
+        errorMessage = nil
         phase = .results
-        removeSelected()
     }
 
     /// What the list keeps after a removal: the failed leftovers, still
@@ -1188,10 +1359,7 @@ final class AppUninstaller: ObservableObject {
         }
     }
 
-    /// After Homebrew has removed the package receipts and app artifacts,
-    /// clean only the other items the person selected. The apps themselves are
-    /// excluded so this flow never tries to remove the same bundle twice.
-    func removeSelectedWithHomebrew(confirmation: HomebrewRemovalConfirmation) {
+    private func startHomebrew(confirmation: HomebrewRemovalConfirmation) {
         let currentPackages = selectedHomebrewPackages
         let confirmedIDs = Set(confirmation.packages.map(\.id))
         let currentIDs = Set(currentPackages.map(\.id))
@@ -1201,7 +1369,10 @@ final class AppUninstaller: ObservableObject {
         guard phase == .results, !isRemoving,
               confirmedIDs == currentIDs,
               confirmation.targetPathsByPackage == currentTargetPaths,
-              Set(items.filter(\.include).map(\.id)) == confirmation.selectedIDs else {
+              caskArtifactsAreReviewed(confirmation.packages, targetPaths: currentTargetPaths),
+              Set(items.filter(\.include).map(\.id)) == confirmation.review.selectedIDs,
+              runningTargetApplications(in: targetStatesQuitBySelection()).isEmpty else {
+            activities?.update(.uninstall, .failed)
             QuickToolHUD.show(icon: "exclamationmark.circle",
                               message: L10n.shared.s.uninstallerConfirmationExpired)
             return
@@ -1210,13 +1381,18 @@ final class AppUninstaller: ObservableObject {
         // Read-only observation of the status contract documented on
         // HomebrewManager.operationStatus; the brew run itself stays driven
         // by HomebrewManager.
-        guard manager.operation == nil else { return }
+        guard !manager.isBusy else {
+            activities?.update(.uninstall, .failed)
+            errorMessage = L10n.shared.s.uninstallerConfirmationExpired
+            return
+        }
         errorMessage = nil
         pendingHomebrewTerminalConfirmation = nil
         homebrewAwaitingTerminal = false
         manager.clearLog()
         homebrewRemovalObservation?.cancel()
         homebrewRemovalObservation = manager.$operationStatus
+            .dropFirst()
             .compactMap { $0 }
             .filter { $0.action == .uninstall && Set($0.packages.map(\.id)) == confirmedIDs }
             .sink { [weak self] status in
@@ -1224,6 +1400,10 @@ final class AppUninstaller: ObservableObject {
                 // An untrusted tap stops the run; trusting it from the card
                 // runs the same uninstall again, which this keeps watching.
                 if status.result == .failed, manager.untrustedTap != nil {
+                    self?.activities?.update(.uninstall, .waiting)
+                    self?.activities?.setCancellation(.uninstall) { [weak self] in
+                        self?.cancelHomebrewContinuation()
+                    }
                     self?.errorMessage = nil
                     return
                 }
@@ -1238,19 +1418,82 @@ final class AppUninstaller: ObservableObject {
                 } else if status.result == .cancelled {
                     self?.errorMessage = L10n.shared.s.homebrewOperationCancelled
                 } else if status.result == .needsTerminal {
+                    if self?.selectedHomebrewPackages.isEmpty == true {
+                        self?.errorMessage = L10n.shared.s.uninstallerConfirmationExpired
+                        // O sink recebe o novo valor antes de @Published armazená-lo.
+                        DispatchQueue.main.async {
+                            guard manager.operationStatus == status else { return }
+                            manager.finishTerminalHandoff(.uninstall)
+                        }
+                        self?.recordPartialHomebrewRemoval()
+                        return
+                    }
                     self?.errorMessage = L10n.shared.s.homebrewTerminalFallback
                     self?.pendingHomebrewTerminalConfirmation = confirmation
                     self?.homebrewAwaitingTerminal = true
+                    self?.activities?.update(.uninstall, .waiting)
+                    self?.activities?.setCancellation(.uninstall) { [weak self] in
+                        self?.cancelHomebrewContinuation()
+                    }
                 } else {
                     let err = status.lastActivity ?? manager.errorMessage
                     self?.errorMessage = (err?.isEmpty == false) ? err : String(format: L10n.shared.s.homebrewOperationFailedFormat, confirmation.packageDisplayNames)
                 }
+                if status.result == .cancelled || status.result == .failed {
+                    self?.recordPartialHomebrewRemoval(cancelled: status.result == .cancelled)
+                }
             }
-        if confirmation.packages.count == 1, let package = confirmation.packages.first {
-            manager.uninstall(package)
-        } else {
-            manager.uninstallCasks(confirmation.packages)
+        let canRetry = { [weak self] in
+            self?.mayContinue(confirmation, relaunching: true) == true
         }
+        if confirmation.packages.count == 1, let package = confirmation.packages.first {
+            manager.uninstall(package, canRetry: canRetry)
+        } else {
+            manager.uninstallCasks(confirmation.packages, canRetry: canRetry)
+        }
+        if manager.operation == nil {
+            homebrewRemovalObservation?.cancel()
+            homebrewRemovalObservation = nil
+            activities?.update(.uninstall, .failed)
+        }
+    }
+
+    /// Only apps already reconciled as absent may drop out of the confirmed selection.
+    private func mayContinue(_ confirmation: HomebrewRemovalConfirmation, relaunching: Bool = false) -> Bool {
+        let removedIDs = items.filter { item in
+            item.category == .app && homebrewRemovedApplicationPaths.contains(targetKey(for: item) ?? "")
+                && UninstallerSupport.isConfirmedAbsent(at: item.url)
+        }.map(\.id)
+        let expected = confirmation.review.selectedIDs.subtracting(removedIDs)
+        guard phase == .results, !isRemoving,
+              expected == Set(items.filter(\.include).map(\.id)),
+              !relaunching || caskArtifactsAreReviewed(confirmation.packages, targetPaths: confirmation.targetPathsByPackage),
+              runningTargetApplications(in: targetStatesQuitBySelection()).isEmpty else {
+            errorMessage = L10n.shared.s.uninstallerConfirmationExpired
+            return false
+        }
+        return true
+    }
+
+    private func cancelHomebrewContinuation() {
+        let manager = HomebrewManager.shared
+        guard manager.operationStatus?.action == .uninstall, manager.awaitingDecision else { return }
+        if let confirmation = pendingHomebrewTerminalConfirmation {
+            pendingHomebrewTerminalConfirmation = nil
+            homebrewAwaitingTerminal = false
+            reconcileInterruptedHomebrewRemoval(confirmation: confirmation)
+            recordPartialHomebrewRemoval(cancelled: true)
+            errorMessage = L10n.shared.s.homebrewOperationCancelled
+        }
+        manager.abandonDecision()
+    }
+
+    func openTerminalFallback() {
+        guard let confirmation = pendingHomebrewTerminalConfirmation,
+              let status = HomebrewManager.shared.operationStatus, status.action == .uninstall,
+              Set(status.packages.map(\.id)) == Set(confirmation.packages.map(\.id)),
+              mayContinue(confirmation, relaunching: true) else { return }
+        HomebrewManager.shared.openTerminalFallback()
     }
 
     /// After the user ran the uninstall in Terminal: once every app bundle in
@@ -1271,6 +1514,12 @@ final class AppUninstaller: ObservableObject {
         }
         pendingHomebrewTerminalConfirmation = nil
         homebrewAwaitingTerminal = false
+        HomebrewManager.shared.finishTerminalHandoff(.uninstall)
+        guard mayContinue(confirmation) else {
+            reconcileInterruptedHomebrewRemoval(confirmation: confirmation)
+            recordPartialHomebrewRemoval()
+            return
+        }
         errorMessage = nil
         finishRemovalAfterHomebrew(confirmation: confirmation)
     }
@@ -1292,52 +1541,47 @@ final class AppUninstaller: ObservableObject {
                 guard let app = items.first(where: {
                     $0.category == .app && targetKey(for: $0) == targetPath
                 }) else { continue }
-                if app.include { homebrewRemovalSize += app.size }
-                setInclude(false, for: app.id)
+                pendingHomebrewApplications.insert(targetPath)
+                homebrewRemovalSize += app.size
+                if let index = items.firstIndex(where: { $0.id == app.id }) { items[index].include = false }
             }
         }
     }
 
     private func finishRemovalAfterHomebrew(confirmation: HomebrewRemovalConfirmation) {
         guard phase == .results else { return }
+        activities?.start(.uninstall, detail: confirmation.packageDisplayNames)
         var lookupFailed: [Leftover] = []
 
         let alreadyReconciled = homebrewRemovedApplicationPaths
-        var removals: [(targetPath: String, stateIndex: Int, app: Leftover)] = []
+        var removals: [(targetPath: String, stateIndex: Int, appIndex: Int)] = []
         for package in confirmation.packages {
             for targetPath in confirmation.targetPathsByPackage[package.id] ?? [] {
                 guard !alreadyReconciled.contains(targetPath) else { continue }
                 guard let stateIndex = targetStates.firstIndex(where: { $0.key == targetPath }),
-                      let app = items.first(where: {
+                      let appIndex = items.firstIndex(where: {
                           $0.category == .app && $0.include && targetKey(for: $0) == targetPath
                       }) else {
+                    activities?.update(.uninstall, .failed)
                     errorMessage = L10n.shared.s.uninstallerConfirmationExpired
                     return
                 }
-                removals.append((targetPath, stateIndex, app))
+                removals.append((targetPath, stateIndex, appIndex))
             }
         }
 
         for removal in removals {
             let targetURL = targetStates[removal.stateIndex].target.url
-            // Completion is published before the stored status stops reading as
-            // active. Clear the package before changing the guarded selection,
-            // and credit the app only after its absence is confirmed.
-            homebrewRemovedApplicationPaths.insert(removal.targetPath)
+            // The publisher still reads as active here. Reconcile the confirmed
+            // item directly, even while other packages in the batch are selected.
             targetStates[removal.stateIndex].homebrewPackage = nil
-            setInclude(false, for: removal.app.id)
             if UninstallerSupport.isConfirmedAbsent(at: targetURL) {
-                homebrewRemovalSize += removal.app.size
-            } else if UninstallerSupport.entryExists(at: targetURL) {
-                // Package removal succeeded but left the bundle. Re-select only
-                // the app so removeSelected can finish it under the package
-                // flag, counting size once when it is actually gone.
-                setInclude(true, for: removal.app.id)
-            } else {
-                // A failed lookup is not proof of removal. Keep the failure visible.
-                homebrewRemovedApplicationPaths.remove(removal.targetPath)
-                setInclude(true, for: removal.app.id)
-                lookupFailed.append(removal.app.failed(because: .safetyGuard))
+                homebrewRemovedApplicationPaths.insert(removal.targetPath)
+                pendingHomebrewApplications.insert(removal.targetPath)
+                homebrewRemovalSize += items[removal.appIndex].size
+                items[removal.appIndex].include = false
+            } else if !UninstallerSupport.entryExists(at: targetURL) {
+                lookupFailed.append(items[removal.appIndex].failed(because: .safetyGuard))
             }
         }
 
@@ -1352,11 +1596,15 @@ final class AppUninstaller: ObservableObject {
                           failed: lookupFailed)
             return
         }
+        guard mayContinue(confirmation) else {
+            recordPartialHomebrewRemoval()
+            return
+        }
         if items.contains(where: \.include) {
-            removeSelected()
+            removeFiles()
         } else {
             var linkFailed: [Leftover] = []
-            for state in targetStates where homebrewRemovedApplicationPaths.contains(state.key) {
+            for state in targetStates where pendingHomebrewApplications.contains(state.key) {
                 Self.trashInstallLinkIfBundleIsGone(state.installLink, failed: &linkFailed,
                                                     trash: { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) },
                                                     finderTrash: { AppUninstaller.trashViaFinder($0) })
@@ -1372,14 +1620,36 @@ final class AppUninstaller: ObservableObject {
         }
     }
 
+    private func recordPartialHomebrewRemoval(cancelled: Bool = false) {
+        let outcome: ActivityCenter.Status = cancelled ? .cancelled : .failed
+        activities?.update(.uninstall, pendingHomebrewApplications.isEmpty ? outcome : .partial)
+        guard !pendingHomebrewApplications.isEmpty else { return }
+        let removed = pendingHomebrewApplications
+        attemptedTargets = targetStates.filter { removed.contains($0.key) }.map(\.target)
+        let count = consumeHomebrewRemovedAppsCount()
+        recordCompletedRemovalHistory(movedToTrash: 0, freedPermanently: homebrewRemovalSize,
+                                      failed: [], removedCount: count)
+        let summary = FeatureStrings.uninstallerEvidence(L10n.shared.language).historySummary(
+            removedCount: count, movedBytes: 0, freedBytes: homebrewRemovalSize, failedCount: 0)
+        let names = attemptedTargets.map(\.name).joined(separator: ", ")
+        errorMessage = [summary + " · " + names, errorMessage].compactMap { $0 }.joined(separator: "\n")
+        homebrewRemovalSize = 0
+        items.removeAll { item in
+            item.category == .app && removed.contains(item.url.standardizedFileURL.path)
+        }
+        for state in targetStates where removed.contains(state.key) {
+            guard let link = state.installLink,
+                  UninstallerSupport.installLinkIsStillTheOne(link.url, identity: link.identity) else { continue }
+            items.append(Leftover(url: link.url, category: .app, size: 0,
+                                  ownerBundleID: nil, ownerGroupID: nil, evidenceBundleID: nil,
+                                  confidence: .exact, fileIdentity: link.identity,
+                                  targetURL: state.target.url, targetName: state.target.name))
+        }
+    }
+
     private func consumeHomebrewRemovedAppsCount() -> Int {
-        guard !homebrewAppsCountedInHistory else { return 0 }
-        let count = targetStates.filter {
-            homebrewRemovedApplicationPaths.contains($0.key)
-                && UninstallerSupport.isConfirmedAbsent(at: $0.target.url)
-        }.count
-        if count > 0 { homebrewAppsCountedInHistory = true }
-        return count
+        defer { pendingHomebrewApplications.removeAll() }
+        return pendingHomebrewApplications.count
     }
 
     /// Asks Finder to trash `urls`. Finder owns the privilege elevation (the
@@ -1488,7 +1758,7 @@ final class AppUninstaller: ObservableObject {
 
     // MARK: - Scanning
 
-    private static func collect(appURL: URL,
+    private static func collect(appURL: URL, inventory: ScanInventory,
                                 primaryBundleID: String,
                                 exclusiveBundleIDs: Set<String>,
                                 teamIDs: Set<String>,
@@ -1516,10 +1786,10 @@ final class AppUninstaller: ObservableObject {
             darwinTemp: darwinUserDirectory(_CS_DARWIN_USER_TEMP_DIR)
         ) {
             guard !cancellation.isCancelled else { return [] }
-            appendMatches(in: folder, identity: identity, fm: fm, cancellation: cancellation, into: &paths)
+            appendMatches(in: folder, identity: identity, fm: fm, inventory: inventory, cancellation: cancellation, into: &paths)
         }
         guard !cancellation.isCancelled else { return [] }
-        appendSpotlightMatches(identity: identity, roots: spotlightRoots(home: home),
+        appendSpotlightMatches(identity: identity, roots: spotlightRoots(home: home), inventory: inventory,
                                fm: fm, cancellation: cancellation, into: &paths)
         guard !cancellation.isCancelled else { return [] }
         // A hidden home folder named after the app. It needs the same exclusive
@@ -1529,7 +1799,7 @@ final class AppUninstaller: ObservableObject {
                 home: home,
                 appNames: Set(displayNames.map { $0.lowercased() }),
                 ownerBundleID: primaryBundleID, cancellation: cancellation,
-                otherAppNames: { otherApplicationNames(excluding: appURL, cancellation: cancellation) })
+                otherAppNames: { otherApplicationNames(excluding: appURL, inventory: inventory, cancellation: cancellation) })
         }
 
         guard !cancellation.isCancelled else { return [] }
@@ -1554,7 +1824,7 @@ final class AppUninstaller: ObservableObject {
                       let fileIdentity = UninstallerSupport.fileIdentity(at: candidate.url) else {
                     return nil
                 }
-                let size = directorySize(of: candidate.url, fm: fm, cancellation: cancellation)
+                let size = directorySize(of: candidate.url, fm: fm, inventory: inventory, cancellation: cancellation)
                 guard !cancellation.isCancelled else { return nil }
                 return Leftover(url: candidate.url, category: candidate.category,
                                 size: size,
@@ -1572,10 +1842,10 @@ final class AppUninstaller: ObservableObject {
 
     private static func appendMatches(in folder: UninstallerSupport.SearchFolder,
                                       identity: UninstallerSupport.Identity,
-                                      fm: FileManager,
+                                      fm: FileManager, inventory: ScanInventory,
                                       cancellation: UninstallerSupport.ScanCancellation,
                                       into paths: inout [ScanCandidate]) {
-        let listings = dirListings(at: folder.url, remainingDepth: folder.extraChildDepth, fm: fm, cancellation: cancellation)
+        let listings = dirListings(at: folder.url, remainingDepth: folder.extraChildDepth, fm: fm, inventory: inventory, cancellation: cancellation)
         guard !cancellation.isCancelled, !listings.isEmpty else { return }
         let category = category(for: folder.kind)
         let matchingIdentity: UninstallerSupport.Identity
@@ -1656,22 +1926,27 @@ final class AppUninstaller: ObservableObject {
 
     private static func dirListings(at url: URL,
                                     remainingDepth: Int,
-                                    fm: FileManager,
+                                    fm: FileManager, inventory: ScanInventory,
                                     cancellation: UninstallerSupport.ScanCancellation) -> [UninstallerSupport.DirListing] {
         guard !cancellation.isCancelled else { return [] }
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
-        guard let entries = try? fm.contentsOfDirectory(at: url,
-                                                        includingPropertiesForKeys: Array(keys),
-                                                        options: []) else { return [] }
+        let entries: [URL]
+        do {
+            entries = try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: Array(keys))
+        } catch {
+            if !UninstallerSupport.isConfirmedAbsent(at: url) { inventory.issues.insert(.reading) }
+            return []
+        }
         return entries.compactMap { entry -> UninstallerSupport.DirListing? in
             guard !cancellation.isCancelled else { return nil }
             let name = entry.lastPathComponent
             guard !name.hasPrefix(".") else { return nil }
             let values = try? entry.resourceValues(forKeys: keys)
+            if values == nil { inventory.issues.insert(.reading) }
             guard !cancellation.isCancelled, values?.isSymbolicLink != true else { return nil }
             var children: [UninstallerSupport.DirListing] = []
             if remainingDepth > 0, values?.isDirectory == true {
-                children = dirListings(at: entry, remainingDepth: remainingDepth - 1, fm: fm, cancellation: cancellation)
+                children = dirListings(at: entry, remainingDepth: remainingDepth - 1, fm: fm, inventory: inventory, cancellation: cancellation)
             }
             guard !cancellation.isCancelled else { return nil }
             let bundleIdentifier = packageExtensions.contains(entry.pathExtension.lowercased())
@@ -1689,7 +1964,7 @@ final class AppUninstaller: ObservableObject {
     }
 
     private static func appendSpotlightMatches(identity: UninstallerSupport.Identity,
-                                               roots: [URL],
+                                               roots: [URL], inventory: ScanInventory,
                                                fm: FileManager,
                                                cancellation: UninstallerSupport.ScanCancellation,
                                                into paths: inout [ScanCandidate]) {
@@ -1699,18 +1974,19 @@ final class AppUninstaller: ObservableObject {
         let scopes = roots.map(\.path).filter { !cancellation.isCancelled && fm.fileExists(atPath: $0) }
         guard !cancellation.isCancelled, !scopes.isEmpty,
               let query = MDQueryCreate(kCFAllocatorDefault, expression as CFString, nil, nil)
-        else { return }
+        else { inventory.issues.insert(.spotlight); return }
         MDQuerySetMaxCount(query, 200)
         MDQuerySetSearchScope(query, scopes as CFArray, 0)
         guard !cancellation.isCancelled,
               MDQueryExecute(query, CFOptionFlags(kMDQuerySynchronous.rawValue)),
-              !cancellation.isCancelled else { return }
+              !cancellation.isCancelled else { inventory.issues.insert(.spotlight); return }
         let count = min(MDQueryGetResultCount(query), 200)
+        if count == 200 { inventory.issues.insert(.spotlight) }
         var added = 0
         for index in 0..<count {
             guard !cancellation.isCancelled else { return }
-            guard added < 80,
-                  let raw = MDQueryGetResultAtIndex(query, index) else { continue }
+            guard added < 80 else { inventory.issues.insert(.spotlight); break }
+            guard let raw = MDQueryGetResultAtIndex(query, index) else { continue }
             let item = unsafeBitCast(raw, to: MDItem.self)
             guard let path = MDItemCopyAttribute(item, kMDItemPath) as? String,
                   UninstallerSupport.leftoverSpotlightPathIsAllowed(path, roots: roots)
@@ -1849,9 +2125,11 @@ final class AppUninstaller: ObservableObject {
     }
 
     private static func knownApplicationURLs(candidateBundleIDs: Set<String>,
-                                             cancellation: UninstallerSupport.ScanCancellation? = nil) -> [URL] {
+                                             cancellation: UninstallerSupport.ScanCancellation? = nil,
+                                             onEnumerationError: (() -> Void)? = nil) -> [URL] {
         guard cancellation?.isCancelled != true else { return [] }
-        var urls = InstalledApps.installedApplications(includeSystemApplications: true).map(\.url)
+        var urls = InstalledApps.installedApplications(includeSystemApplications: true,
+                                                       onEnumerationError: onEnumerationError).map(\.url)
         guard cancellation?.isCancelled != true else { return [] }
         urls += NSWorkspace.shared.runningApplications.compactMap(\.bundleURL)
         for id in candidateBundleIDs {
@@ -1903,6 +2181,7 @@ final class AppUninstaller: ObservableObject {
                                           selectedTeamIDs: Set<String>,
                                           selectedURL: URL,
                                           knownApplications: [URL],
+                                          inventory: ScanInventory? = nil,
                                           cancellation: UninstallerSupport.ScanCancellation? = nil) -> Set<String> {
         guard cancellation?.isCancelled != true, !candidates.isEmpty else { return [] }
         let selectedPath = selectedURL.resolvingSymlinksInPath().standardizedFileURL.path
@@ -1911,9 +2190,15 @@ final class AppUninstaller: ObservableObject {
             guard cancellation?.isCancelled != true else { return [] }
             let path = url.resolvingSymlinksInPath().standardizedFileURL.path
             guard path != selectedPath, !path.hasPrefix(selectedPath + "/") else { continue }
+            if let cached = inventory?.signatures[path] {
+                neighbors.append(cached)
+                continue
+            }
             let signing = signingIdentity(in: url, requireValidSignature: false, cancellation: cancellation)
             guard cancellation?.isCancelled != true else { return [] }
-            neighbors.append((signing.teamIDs, signing.groupIDs, codeSignatureIsReadable(at: url)))
+            let neighbor = (signing.teamIDs, signing.groupIDs, codeSignatureIsReadable(at: url))
+            inventory?.signatures[path] = neighbor
+            neighbors.append(neighbor)
         }
         return UninstallerSupport.exclusiveSignedGroupIDs(
             candidates, selectedTeamIDs: selectedTeamIDs, neighbors: neighbors)
@@ -2107,15 +2392,17 @@ final class AppUninstaller: ObservableObject {
 
     /// Lowercased names of every installed app except the selected one. It is
     /// read only when a hidden folder already matches the selected app.
-    private static func otherApplicationNames(excluding appURL: URL,
+    private static func otherApplicationNames(excluding appURL: URL, inventory: ScanInventory,
                                               cancellation: UninstallerSupport.ScanCancellation? = nil) -> Set<String> {
         guard cancellation?.isCancelled != true else { return [] }
         let selectedPath = appURL.standardizedFileURL.path
-        let apps = InstalledApps.installedApplications(includeSystemApplications: true)
         var names = Set<String>()
-        for app in apps where app.url.standardizedFileURL.path != selectedPath {
+        for url in inventory.applications where url.path != selectedPath {
             guard cancellation?.isCancelled != true else { return [] }
-            names.formUnion(appNames(of: app.url).map { $0.lowercased() })
+            if inventory.namesByPath[url.path] == nil {
+                inventory.namesByPath[url.path] = appNames(of: url).map { $0.lowercased() }
+            }
+            names.formUnion(inventory.namesByPath[url.path] ?? [])
         }
         return names
     }
@@ -2168,23 +2455,26 @@ final class AppUninstaller: ObservableObject {
         return out
     }
 
-    private static func directorySize(of url: URL, fm: FileManager,
+    private static func directorySize(of url: URL, fm: FileManager, inventory: ScanInventory,
                                       cancellation: UninstallerSupport.ScanCancellation? = nil) -> Int64 {
         guard cancellation?.isCancelled != true else { return 0 }
         if UninstallerSupport.isSymbolicLink(url) {
             guard cancellation?.isCancelled != true else { return 0 }
-            return fileSize(url)
+            return fileSize(url, inventory: inventory)
         }
         guard cancellation?.isCancelled != true else { return 0 }
         var isDir: ObjCBool = false
-        guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { return 0 }
+        guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { inventory.issues.insert(.sizing); return 0 }
         guard cancellation?.isCancelled != true else { return 0 }
-        if !isDir.boolValue { return fileSize(url) }
+        if !isDir.boolValue { return fileSize(url, inventory: inventory) }
 
         var total: Int64 = 0
         if let enumerator = fm.enumerator(at: url,
                                           includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey],
-                                          options: [], errorHandler: nil) {
+                                          options: [], errorHandler: { _, _ in
+                                              inventory.issues.insert(.sizing)
+                                              return true
+                                          }) {
             while cancellation?.isCancelled != true,
                   let item = enumerator.nextObject() as? URL {
                 guard cancellation?.isCancelled != true else { break }
@@ -2193,14 +2483,20 @@ final class AppUninstaller: ObservableObject {
                     continue
                 }
                 guard cancellation?.isCancelled != true else { break }
-                total += fileSize(item)
+                total += fileSize(item, inventory: inventory)
             }
+        } else {
+            inventory.issues.insert(.sizing)
         }
         return total
     }
 
-    private static func fileSize(_ url: URL) -> Int64 {
+    private static func fileSize(_ url: URL, inventory: ScanInventory) -> Int64 {
         let values = try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey])
-        return Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0)
+        guard let size = values?.totalFileAllocatedSize ?? values?.fileAllocatedSize else {
+            inventory.issues.insert(.sizing)
+            return 0
+        }
+        return Int64(size)
     }
 }

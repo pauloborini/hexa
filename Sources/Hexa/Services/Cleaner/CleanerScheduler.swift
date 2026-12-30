@@ -7,8 +7,7 @@ import Combine
 
 /// Runs the safe part of the cleanup on a schedule the user picked: daily or
 /// weekly at a chosen time. Only ever cleans what a manual scan would start
-/// with already checked (the safe groups), everything still goes to the
-/// Trash, and an optional notification reports the outcome. Nothing exists
+/// with already checked, after local consent to permanent deletion. Nothing exists
 /// while the schedule is off: no timer, no observers, no cost.
 final class CleanerScheduler: ObservableObject {
     static let shared = CleanerScheduler()
@@ -28,6 +27,7 @@ final class CleanerScheduler: ObservableObject {
     /// The end of a day whose held back pass was given up at the day's turn.
     /// Arming counts that day as spent; no run is recorded for it.
     private var gaveUpThrough: Date?
+    private var pendingVisibility = false
 
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
@@ -63,9 +63,7 @@ final class CleanerScheduler: ObservableObject {
     }
 
     func syncWithPreferences() {
-        let frequency = CleanerSchedule.Frequency.sanitized(
-            UserDefaults.standard.string(forKey: DefaultsKey.cleanerScheduleFrequency) ?? "off")
-        guard AppFeature.cleaner.isAvailable, frequency != .off else {
+        guard AppFeature.cleaner.isAvailable, settings.frequency != .off else {
             stop()
             return
         }
@@ -74,6 +72,7 @@ final class CleanerScheduler: ObservableObject {
     }
 
     func stop() {
+        pendingVisibility = false
         timer?.invalidate()
         timer = nil
         if let wakeObserver {
@@ -111,15 +110,22 @@ final class CleanerScheduler: ObservableObject {
 
     private var settings: (frequency: CleanerSchedule.Frequency, hour: Int, minute: Int, weekday: Int) {
         let defaults = UserDefaults.standard
-        return (CleanerSchedule.Frequency.sanitized(
-                    defaults.string(forKey: DefaultsKey.cleanerScheduleFrequency) ?? "off"),
+        return (defaults.bool(forKey: DefaultsKey.cleanerPermanentScheduleAccepted)
+                ? CleanerSchedule.Frequency.sanitized(
+                    defaults.string(forKey: DefaultsKey.cleanerScheduleFrequency) ?? "off") : .off,
                 defaults.integer(forKey: DefaultsKey.cleanerScheduleHour),
                 defaults.integer(forKey: DefaultsKey.cleanerScheduleMinute),
                 defaults.integer(forKey: DefaultsKey.cleanerScheduleWeekday))
     }
 
     private func scheduleNext() {
+        guard runObserver == nil else { return }
         let current = settings
+        guard current.frequency != .off else { stop(); return }
+        if pendingVisibility, hasVisibleSurface {
+            schedule(at: Date().addingTimeInterval(CleanerSchedule.catchUpDelay))
+            return
+        }
         let defaults = UserDefaults.standard
         let lastRunStamp = defaults.double(forKey: DefaultsKey.cleanerLastAutoRun)
         let stamped = lastRunStamp > 0 ? Date(timeIntervalSince1970: lastRunStamp) : nil
@@ -155,7 +161,9 @@ final class CleanerScheduler: ObservableObject {
     /// One automatic pass: scan, clean exactly what the scan pre checked
     /// (the safe groups), record the outcome, leave the tool idle again.
     private func runAutomaticCleanup() {
+        guard settings.frequency != .off else { stop(); return }
         guard hasVisibleSurface else {
+            pendingVisibility = true
             // DEC-002: "nem scans de updates ou Cleaner em fundo"
             // Autonomous scans/cleanups must not run in background without visible surfaces.
             // The due day stays pending: no timer, no stamp, no scan. The next
@@ -210,6 +218,7 @@ final class CleanerScheduler: ObservableObject {
             return
         }
 
+        pendingVisibility = false
         // dropFirst: a published property replays its CURRENT value (.idle)
         // to every new subscriber, and that echo must not be read as "the
         // user interrupted the pass" before the pass even started.
@@ -223,15 +232,28 @@ final class CleanerScheduler: ObservableObject {
                 case .results:
                     // The scan pre checks exactly the safe groups; an
                     // automatic run takes that selection as is.
+                    guard self.mayStartDeletion(previousStamp: lastRunStamp) else { return }
                     if self.engine.selectedCount > 0 {
-                        self.engine.cleanSelected(escalate: false)
+                        self.engine.cleanSelected(allowScheduledDeletion: { [weak self] in
+                            self?.mayStartDeletion(previousStamp: lastRunStamp) == true
+                        })
+                        if self.engine.ignoreListUnavailable {
+                            self.ignoreListFailure()
+                        } else if self.engine.phase == .results {
+                            self.finishRun(freedBytes: 0, failed: 0)
+                        }
                     } else {
-                        self.finishRun(movedToTrash: 0, failed: 0)
+                        self.finishRun(freedBytes: 0, failed: 0)
                     }
-                case let .done(movedToTrash, _, failed):
-                    // An automatic pass only runs recommended rows, and the Trash
-                    // row is never recommended, so nothing here is freed for good.
-                    self.finishRun(movedToTrash: movedToTrash, failed: failed)
+                case let .done(freedBytes, failed):
+                    if self.engine.ignoreListUnavailable {
+                        if self.engine.lastCleanRemovedCount == 0 {
+                            self.ignoreListFailure()
+                            return
+                        }
+                        JunkCleaner.shared.ignoreListUnavailable = true
+                    }
+                    self.finishRun(freedBytes: freedBytes, failed: failed)
                 case .idle:
                     // Safety net. The engine returns to idle only through
                     // reset(), and endAutomaticRun() detaches this observer
@@ -252,6 +274,33 @@ final class CleanerScheduler: ObservableObject {
         if nextFire != nil { nextFire = nil }
         armPassDeadline()
         engine.scan(attended: false)
+        if engine.ignoreListUnavailable { ignoreListFailure() }
+    }
+
+    private func mayStartDeletion(previousStamp: Double) -> Bool {
+        guard runObserver != nil else { return false }
+        guard AppFeature.cleaner.isAvailable, settings.frequency != .off else {
+            stop()
+            return false
+        }
+        guard hasVisibleSurface else {
+            endAutomaticRun()
+            UserDefaults.standard.set(previousStamp, forKey: DefaultsKey.cleanerLastAutoRun)
+            pendingVisibility = true
+            scheduleNext()
+            return false
+        }
+        return true
+    }
+
+    private func ignoreListFailure() {
+        discardRunningPass()
+        JunkCleaner.shared.ignoreListUnavailable = true
+        if UserDefaults.standard.bool(forKey: DefaultsKey.cleanerScheduleNotify) {
+            let strings = FeatureStrings.cleanerManagement(L10n.shared.language)
+            Notifier.post(title: L10n.shared.s.cleanerScheduleTitle, body: strings.ignoreListUnavailable)
+        }
+        scheduleNext()
     }
 
     /// Arms the one-shot deadline of the pass that just started. It fires
@@ -293,13 +342,13 @@ final class CleanerScheduler: ObservableObject {
         guard runObserver != nil else { return }
         endAutomaticRun()
         let defaults = UserDefaults.standard
-        defaults.set(0, forKey: DefaultsKey.cleanerLastAutoMovedToTrash)
+        defaults.set(0, forKey: DefaultsKey.cleanerLastAutoFreedBytes)
         defaults.set(0, forKey: DefaultsKey.cleanerLastAutoFailed)
     }
 
     /// Pure composition of the history entry recorded at the end of a scheduled pass.
     static func makeScheduledHistoryEntry(
-        movedToTrash: Int64,
+        freedBytes: Int64,
         removedCount: Int,
         failed: Int,
         timestamp: Date = Date(),
@@ -309,49 +358,48 @@ final class CleanerScheduler: ObservableObject {
             module: .cleaner,
             timestamp: timestamp,
             title: title,
-            movedBytes: movedToTrash,
-            freedBytes: 0,
+            freedBytes: freedBytes,
             removedCount: removedCount,
             failedCount: failed,
             source: "scheduled"
         )
     }
 
-    private func finishRun(movedToTrash: Int64, failed: Int) {
+    private func finishRun(freedBytes: Int64, failed: Int) {
         let skipped = engine.skippedBrowsers
         let removedCount = engine.lastCleanRemovedCount
         endAutomaticRun()
         let entry = Self.makeScheduledHistoryEntry(
-            movedToTrash: movedToTrash,
+            freedBytes: freedBytes,
             removedCount: removedCount,
             failed: failed
         )
         engine.historyStore.record(entry)
         JunkCleaner.shared.refreshHistory()
         let defaults = UserDefaults.standard
-        defaults.set(movedToTrash, forKey: DefaultsKey.cleanerLastAutoMovedToTrash)
+        defaults.set(freedBytes, forKey: DefaultsKey.cleanerLastAutoFreedBytes)
         defaults.set(failed, forKey: DefaultsKey.cleanerLastAutoFailed)
-        notifyIfWanted(movedToTrash: movedToTrash, failed: failed, skippedBrowsers: skipped)
+        notifyIfWanted(freedBytes: freedBytes, failed: failed, skippedBrowsers: skipped)
         scheduleNext()
     }
 
     /// Pure composition of notification sentences reporting the automatic cleanup outcome.
     static func formatNotificationBody(
-        movedToTrash: Int64,
+        freedBytes: Int64,
         failed: Int,
         skippedBrowsers: [String],
         strings: Strings
     ) -> [String] {
         var sentences: [String] = []
-        if movedToTrash > 0 {
+        if freedBytes > 0 {
             sentences.append(String(format: strings.cleanerAutoNotificationFormat,
-                                    ByteCountFormatter.string(fromByteCount: movedToTrash, countStyle: .file)))
+                                    ByteCountFormatter.string(fromByteCount: freedBytes, countStyle: .file)))
         }
         if !skippedBrowsers.isEmpty {
             sentences.append(strings.cleanerNotificationSkippedBrowsersFormat)
         }
         if failed > 0 {
-            sentences.append(strings.uninstallerSomeFailed)
+            sentences.append(strings.cleanerSomeFailed)
         }
         if sentences.isEmpty {
             sentences.append(strings.cleanerNothingFound)
@@ -363,11 +411,11 @@ final class CleanerScheduler: ObservableObject {
     /// app's regular notifier (which drops the note quietly if macOS
     /// notifications are not allowed). Even a run that found nothing posts,
     /// so a fresh schedule gives proof of life on its first pass.
-    private func notifyIfWanted(movedToTrash: Int64, failed: Int, skippedBrowsers: [String] = []) {
+    private func notifyIfWanted(freedBytes: Int64, failed: Int, skippedBrowsers: [String] = []) {
         guard UserDefaults.standard.bool(forKey: DefaultsKey.cleanerScheduleNotify) else { return }
         let strings = L10n.shared.s
         let sentences = Self.formatNotificationBody(
-            movedToTrash: movedToTrash,
+            freedBytes: freedBytes,
             failed: failed,
             skippedBrowsers: skippedBrowsers,
             strings: strings

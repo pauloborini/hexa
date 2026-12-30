@@ -6,7 +6,7 @@ import Darwin
 import Foundation
 
 /// Local model providers whose on-disk model artifacts can be isolated and
-/// moved to the Trash on user confirmation.
+/// deleted on user confirmation.
 enum LocalModelProvider: String, CaseIterable, Identifiable, Equatable, Codable {
     case lmStudio
     case huggingFace
@@ -17,7 +17,7 @@ enum LocalModelProvider: String, CaseIterable, Identifiable, Equatable, Codable 
 
 /// One isolatable local model discovered on disk. All discovered items start
 /// unchecked (`include == false`) and require explicit user confirmation before
-/// any move to the Trash.
+/// any deletion.
 struct LocalModelItem: Identifiable, Equatable {
     let id: String
     let provider: LocalModelProvider
@@ -29,7 +29,7 @@ struct LocalModelItem: Identifiable, Equatable {
     let sharedBlobCount: Int
     let ollamaBlobNames: Set<String>
     let blobIdentities: [String: UninstallerSupport.FileIdentity]
-    let ollamaBlobSizes: [String: Int64]
+    var ollamaBlobSizes: [String: Int64]
     var include: Bool
 
     init(
@@ -81,7 +81,7 @@ struct LocalModelDiscovery: Equatable {
     }
 }
 
-/// Reason a selected local model item was refused or failed to move to the Trash.
+/// Reason a selected local model item was refused or could not be deleted.
 enum LocalModelFailureReason: String, Equatable {
     case activeProvider
     case protectedPath
@@ -89,7 +89,7 @@ enum LocalModelFailureReason: String, Equatable {
     case symbolicLinkDetected
     case identityChanged
     case manifestUnreadableOrCorrupt
-    case trashFailed
+    case deletionFailed
 }
 
 /// One local model item that was not moved during a removal request.
@@ -105,28 +105,28 @@ struct LocalModelFailure: Identifiable, Equatable {
     }
 }
 
-/// Outcome of a confirmed move-to-Trash operation for selected local models.
+/// Outcome of a confirmed deletion for selected local models.
 struct LocalModelRemovalResult: Equatable {
-    let movedItems: [LocalModelItem]
-    let movedBytes: Int64
+    let deletedItems: [LocalModelItem]
+    let deletedBytes: Int64
     let failedItems: [LocalModelFailure]
     let abortedProviders: [LocalModelProvider]
-    let partiallyMovedIDs: Set<String>
+    let partiallyDeletedIDs: Set<String>
 
-    var movedCount: Int { movedItems.count }
+    var deletedCount: Int { deletedItems.count }
 
     init(
-        movedItems: [LocalModelItem] = [],
-        movedBytes: Int64 = 0,
+        deletedItems: [LocalModelItem] = [],
+        deletedBytes: Int64 = 0,
         failedItems: [LocalModelFailure] = [],
         abortedProviders: [LocalModelProvider] = [],
-        partiallyMovedIDs: Set<String> = []
+        partiallyDeletedIDs: Set<String> = []
     ) {
-        self.movedItems = movedItems
-        self.movedBytes = movedBytes
+        self.deletedItems = deletedItems
+        self.deletedBytes = deletedBytes
         self.failedItems = failedItems
         self.abortedProviders = abortedProviders
-        self.partiallyMovedIDs = partiallyMovedIDs
+        self.partiallyDeletedIDs = partiallyDeletedIDs
     }
 }
 
@@ -138,15 +138,14 @@ struct RunningProcessInfo: Equatable {
     let executablePath: String?
 }
 
-/// On-demand discovery and fail-closed Trash removal for isolatable local models
+/// On-demand discovery and fail-closed deletion for isolatable local models
 /// in LM Studio, Hugging Face Hub, and Ollama.
 enum LocalModelCleaner {
     /// Injectable active-provider detector seam; defaults to in-process inspection.
     static var activeProvidersDetector: () -> Set<LocalModelProvider> = defaultActiveProviders
 
-    /// Injectable Trash runner seam; defaults to `FileManager.default.trashItem`.
-    static var trashRunner: (URL) throws -> Void = { url in
-        try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+    static var removalRunner: (URL) throws -> Void = { url in
+        try FileManager.default.removeItem(at: url)
     }
 
     // MARK: - Active Process Detection
@@ -380,43 +379,43 @@ enum LocalModelCleaner {
 
     // MARK: - Removal
 
-    /// Moves selected (`include == true`) local models to the Trash after
+    /// Deletes selected (`include == true`) local models after
     /// revalidating guards, active-process status, anti-symlink chains,
     /// `FileIdentity`, and Ollama cross-manifest blob references.
     static func remove(
         _ items: [LocalModelItem],
         home: String = NSHomeDirectory(),
         activeProviders: () -> Set<LocalModelProvider> = LocalModelCleaner.activeProvidersDetector,
-        trash: (URL) throws -> Void = LocalModelCleaner.trashRunner
+        delete: (URL) throws -> Void = LocalModelCleaner.removalRunner
     ) -> LocalModelRemovalResult {
         let selected = deduplicatedSelectedItems(from: items)
         guard !selected.isEmpty else {
             return LocalModelRemovalResult()
         }
 
-        var movedItems: [LocalModelItem] = []
-        var movedBytes: Int64 = 0
+        var deletedItems: [LocalModelItem] = []
+        var deletedBytes: Int64 = 0
         var failedItems: [LocalModelFailure] = []
         var ollamaAborted = false
-        var partiallyMovedIDs: Set<String> = []
+        var partiallyDeletedIDs: Set<String> = []
 
         for provider in LocalModelProvider.allCases {
             let providerItems = selected.filter { $0.provider == provider }
             guard !providerItems.isEmpty else { continue }
 
             if provider == .ollama {
-                let outcome = removeOllamaBatch(providerItems, home: home, activeProviders: activeProviders, trash: trash)
-                movedItems += outcome.movedItems
-                movedBytes += outcome.movedBytes
+                let outcome = removeOllamaBatch(providerItems, home: home, activeProviders: activeProviders, delete: delete)
+                deletedItems += outcome.deletedItems
+                deletedBytes += outcome.deletedBytes
                 failedItems += outcome.failedItems
-                partiallyMovedIDs = outcome.partiallyMovedIDs
+                partiallyDeletedIDs = outcome.partiallyDeletedIDs
                 ollamaAborted = outcome.aborted
             } else {
                 let outcome = removeStandardProviderItems(
-                    providerItems, provider: provider, home: home, activeProviders: activeProviders, trash: trash
+                    providerItems, provider: provider, home: home, activeProviders: activeProviders, delete: delete
                 )
-                movedItems += outcome.movedItems
-                movedBytes += outcome.movedBytes
+                deletedItems += outcome.deletedItems
+                deletedBytes += outcome.deletedBytes
                 failedItems += outcome.failedItems
             }
         }
@@ -424,11 +423,11 @@ enum LocalModelCleaner {
         let abortedProviders = LocalModelProvider.allCases.filter { blocked.contains($0) || ($0 == .ollama && ollamaAborted) }
 
         return LocalModelRemovalResult(
-            movedItems: movedItems,
-            movedBytes: movedBytes,
+            deletedItems: deletedItems,
+            deletedBytes: deletedBytes,
             failedItems: failedItems,
             abortedProviders: abortedProviders,
-            partiallyMovedIDs: partiallyMovedIDs
+            partiallyDeletedIDs: partiallyDeletedIDs
         )
     }
 
@@ -529,7 +528,7 @@ enum LocalModelCleaner {
     }
 
     /// Validates whether a single `LocalModelItem` currently satisfies every
-    /// guard required for safe Trash removal.
+    /// guard required for safe deletion.
     static func mayRemove(
         _ item: LocalModelItem,
         home: String = NSHomeDirectory(),
@@ -1031,8 +1030,8 @@ enum LocalModelCleaner {
     // MARK: - Removal Implementation
 
     private struct StandardRemovalOutcome {
-        let movedItems: [LocalModelItem]
-        let movedBytes: Int64
+        let deletedItems: [LocalModelItem]
+        let deletedBytes: Int64
         let failedItems: [LocalModelFailure]
     }
 
@@ -1041,10 +1040,10 @@ enum LocalModelCleaner {
         provider: LocalModelProvider,
         home: String,
         activeProviders: () -> Set<LocalModelProvider>,
-        trash: (URL) throws -> Void
+        delete: (URL) throws -> Void
     ) -> StandardRemovalOutcome {
-        var movedItems: [LocalModelItem] = []
-        var movedBytes: Int64 = 0
+        var deletedItems: [LocalModelItem] = []
+        var deletedBytes: Int64 = 0
         var failedItems: [LocalModelFailure] = []
 
         for (index, item) in items.enumerated() {
@@ -1062,17 +1061,17 @@ enum LocalModelCleaner {
             }
 
             do {
-                try trash(item.url)
-                movedItems.append(item)
-                movedBytes += item.size
+                try delete(item.url)
+                deletedItems.append(item)
+                deletedBytes += item.size
             } catch {
-                failedItems.append(LocalModelFailure(item: item, reason: .trashFailed))
+                failedItems.append(LocalModelFailure(item: item, reason: .deletionFailed))
             }
         }
 
         return StandardRemovalOutcome(
-            movedItems: movedItems,
-            movedBytes: movedBytes,
+            deletedItems: deletedItems,
+            deletedBytes: deletedBytes,
             failedItems: failedItems
         )
     }
@@ -1171,11 +1170,11 @@ enum LocalModelCleaner {
     }
 
     private struct OllamaRemovalOutcome {
-        let movedItems: [LocalModelItem]
-        let movedBytes: Int64
+        let deletedItems: [LocalModelItem]
+        let deletedBytes: Int64
         let failedItems: [LocalModelFailure]
         let aborted: Bool
-        var partiallyMovedIDs: Set<String> = []
+        var partiallyDeletedIDs: Set<String> = []
     }
 
     private static func prepareOllamaRemoval(
@@ -1348,21 +1347,21 @@ enum LocalModelCleaner {
         _ items: [LocalModelItem],
         home: String,
         activeProviders: () -> Set<LocalModelProvider>,
-        trash: (URL) throws -> Void
+        delete: (URL) throws -> Void
     ) -> OllamaRemovalOutcome {
         if activeProviders().contains(.ollama) {
             let failures = items.map { LocalModelFailure(item: $0, reason: .activeProvider) }
-            return OllamaRemovalOutcome(movedItems: [], movedBytes: 0, failedItems: failures, aborted: true)
+            return OllamaRemovalOutcome(deletedItems: [], deletedBytes: 0, failedItems: failures, aborted: true)
         }
         guard let homeURL = validatedHomeURL(home),
               let prep = prepareOllamaRemoval(items, homeURL: homeURL, rawHome: home) else {
             let failures = items.map { LocalModelFailure(item: $0, reason: .manifestUnreadableOrCorrupt) }
-            return OllamaRemovalOutcome(movedItems: [], movedBytes: 0, failedItems: failures, aborted: true)
+            return OllamaRemovalOutcome(deletedItems: [], deletedBytes: 0, failedItems: failures, aborted: true)
         }
 
         var failedItems = prep.failedItems
         var protectedBlobNames = prep.protectedBlobNames
-        var trashedManifests: [ReadyOllamaItem] = []
+        var deletedManifests: [ReadyOllamaItem] = []
 
         for (index, entry) in prep.readyItems.enumerated() {
             if activeProviders().contains(.ollama) {
@@ -1389,10 +1388,10 @@ enum LocalModelCleaner {
             }
 
             do {
-                try trash(manifestURL)
-                trashedManifests.append(entry)
+                try delete(manifestURL)
+                deletedManifests.append(entry)
             } catch {
-                failedItems.append(LocalModelFailure(item: entry.item, reason: .trashFailed))
+                failedItems.append(LocalModelFailure(item: entry.item, reason: .deletionFailed))
                 protectedBlobNames.formUnion(entry.manifest.blobNames)
             }
         }
@@ -1402,7 +1401,7 @@ enum LocalModelCleaner {
 
         if prep.blobsRootExists {
             var expectedBlobIdentities: [String: UninstallerSupport.FileIdentity] = [:]
-            for entry in trashedManifests {
+            for entry in deletedManifests {
                 let lookup = canonicalBlobIdentityLookup(
                     entry.item.blobIdentities,
                     blobsRoot: prep.blobsRoot
@@ -1412,12 +1411,12 @@ enum LocalModelCleaner {
                 }
             }
 
-            var blobsToTrash: Set<String> = []
-            for entry in trashedManifests {
-                blobsToTrash.formUnion(Set(entry.manifest.blobNames).subtracting(protectedBlobNames))
+            var blobsToDelete: Set<String> = []
+            for entry in deletedManifests {
+                blobsToDelete.formUnion(Set(entry.manifest.blobNames).subtracting(protectedBlobNames))
             }
 
-            for blobName in blobsToTrash.sorted() {
+            for blobName in blobsToDelete.sorted() {
                 guard let blobURL = containedBlobURL(named: blobName, in: prep.blobsRoot),
                       let expectedIdentity = expectedBlobIdentities[blobURL.path] else { continue }
                 guard !activeProviders().contains(.ollama) else {
@@ -1433,7 +1432,7 @@ enum LocalModelCleaner {
                       !currentManifests.contains(where: { $0.blobNames.contains(blobName) }) else { continue }
                 guard let info = lstatInfo(at: blobURL) else {
                     if errno != ENOENT {
-                        blobFailures[blobName] = .trashFailed
+                        blobFailures[blobName] = .deletionFailed
                     }
                     continue
                 }
@@ -1454,33 +1453,33 @@ enum LocalModelCleaner {
                     continue
                 }
                 do {
-                    try trash(blobURL)
+                    try delete(blobURL)
                     totalMovedBlobBytes += blobSize
                 } catch {
-                    blobFailures[blobName] = .trashFailed
+                    blobFailures[blobName] = .deletionFailed
                 }
             }
         }
 
-        var movedItems: [LocalModelItem] = []
-        var partiallyMovedIDs: Set<String> = []
-        for entry in trashedManifests {
+        var deletedItems: [LocalModelItem] = []
+        var partiallyDeletedIDs: Set<String> = []
+        for entry in deletedManifests {
             let entryReclaimed = Set(entry.manifest.blobNames).subtracting(protectedBlobNames)
             let reasons = entryReclaimed.compactMap { blobFailures[$0] }
             if let reason = reasons.contains(.activeProvider) ? .activeProvider : reasons.sorted(by: { $0.rawValue < $1.rawValue }).first {
-                partiallyMovedIDs.insert(entry.item.id)
+                partiallyDeletedIDs.insert(entry.item.id)
                 failedItems.append(LocalModelFailure(item: entry.item, reason: reason))
             } else {
-                movedItems.append(entry.item)
+                deletedItems.append(entry.item)
             }
         }
 
         return OllamaRemovalOutcome(
-            movedItems: movedItems,
-            movedBytes: totalMovedBlobBytes,
+            deletedItems: deletedItems,
+            deletedBytes: totalMovedBlobBytes,
             failedItems: failedItems,
             aborted: false,
-            partiallyMovedIDs: partiallyMovedIDs
+            partiallyDeletedIDs: partiallyDeletedIDs
         )
     }
 

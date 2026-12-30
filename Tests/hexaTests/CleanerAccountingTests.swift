@@ -5,37 +5,31 @@ import XCTest
 
 @testable import Hexa
 
-/// Pins the accounting of one clean: only bytes removed for good count as
-/// freed, bytes moved to the Trash are reported apart, and an item with no
-/// confirmed removal enters no total. The totals are pure values; the absence
-/// check runs only on a scratch folder under the temporary directory.
 final class CleanerAccountingTests: XCTestCase {
     private let gib: Int64 = 1 << 30
 
-    func testEmptiedTrashIsFreedWhileMovedBytesStayReportedAsMoved() {
+    func testCleanerAddsAllPermanentRemovals() {
         let totals = CleanerSupport.removalTotals([
             .removedPermanently(size: gib),
-            .movedToTrash(size: 2 * gib),
+            .removedPermanently(size: 2 * gib),
         ])
 
-        XCTAssertEqual(totals.freedPermanently, gib)
-        XCTAssertEqual(totals.movedToTrash, 2 * gib)
+        XCTAssertEqual(totals.freedPermanently, 3 * gib)
         XCTAssertEqual(totals.failed, 0)
     }
 
-    func testOnlyMovedBytesFreeNothingPermanently() {
-        let totals = CleanerSupport.removalTotals([.movedToTrash(size: 2 * gib)])
-
-        XCTAssertEqual(totals.freedPermanently, 0)
-        XCTAssertEqual(totals.movedToTrash, 2 * gib)
+    func testCleanerDeletesInPlace() throws {
+        let file = try makeScratchDirectory().appendingPathComponent("item")
+        try Data("x".utf8).write(to: file)
+        try JunkCleaner.removalRunner(file)
+        XCTAssertTrue(UninstallerSupport.isConfirmedAbsent(at: file))
     }
 
     func testFailedItemEntersNoSizeTotal() {
-        let totals = CleanerSupport.removalTotals([.failed, .movedToTrash(size: 5)])
+        let totals = CleanerSupport.removalTotals([.failed, .removedPermanently(size: 5)])
 
         XCTAssertEqual(totals.failed, 1)
-        XCTAssertEqual(totals.movedToTrash, 5)
-        XCTAssertEqual(totals.freedPermanently, 0)
+        XCTAssertEqual(totals.freedPermanently, 5)
     }
 
     func testHomebrewRemovalCountsAsPermanent() {

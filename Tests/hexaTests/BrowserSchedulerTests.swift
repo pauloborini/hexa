@@ -31,7 +31,7 @@ final class BrowserSchedulerTests: XCTestCase {
 
         // 1. With moved > 0, no failed, no skipped: exactly moved sentence
         let movedOnly = CleanerScheduler.formatNotificationBody(
-            movedToTrash: 1024 * 1024,
+            freedBytes: 1024 * 1024,
             failed: 0,
             skippedBrowsers: [],
             strings: strings
@@ -41,18 +41,18 @@ final class BrowserSchedulerTests: XCTestCase {
 
         // 2. With moved > 0, skipped browsers present, failed > 0: [moved, skipped, failed]
         let withSkippedAndFailed = CleanerScheduler.formatNotificationBody(
-            movedToTrash: 2048 * 1024,
+            freedBytes: 2048 * 1024,
             failed: 2,
             skippedBrowsers: ["Google Chrome", "Brave Browser"],
             strings: strings
         )
         XCTAssertEqual(withSkippedAndFailed.count, 3)
         XCTAssertEqual(withSkippedAndFailed[1], strings.cleanerNotificationSkippedBrowsersFormat)
-        XCTAssertEqual(withSkippedAndFailed[2], strings.uninstallerSomeFailed)
+        XCTAssertEqual(withSkippedAndFailed[2], strings.cleanerSomeFailed)
 
         // 3. With moved == 0, failed == 0, skipped present: only skipped sentence
         let skippedOnly = CleanerScheduler.formatNotificationBody(
-            movedToTrash: 0,
+            freedBytes: 0,
             failed: 0,
             skippedBrowsers: ["Safari"],
             strings: strings
@@ -61,7 +61,7 @@ final class BrowserSchedulerTests: XCTestCase {
 
         // 4. With moved == 0, failed == 0, no skipped: nothing found sentence
         let nothingFound = CleanerScheduler.formatNotificationBody(
-            movedToTrash: 0,
+            freedBytes: 0,
             failed: 0,
             skippedBrowsers: [],
             strings: strings
@@ -73,10 +73,10 @@ final class BrowserSchedulerTests: XCTestCase {
 
     func testAutomaticPassCleansCacheSkipsRunning() {
         let originalRunning = JunkCleaner.runningBundleIDs
-        let originalTrash = JunkCleaner.trashRunner
+        let originalRemoval = JunkCleaner.removalRunner
         addTeardownBlock {
             JunkCleaner.runningBundleIDs = originalRunning
-            JunkCleaner.trashRunner = originalTrash
+            JunkCleaner.removalRunner = originalRemoval
         }
 
         // Browser A: Google Chrome (stopped)
@@ -104,9 +104,9 @@ final class BrowserSchedulerTests: XCTestCase {
         // Set running bundle IDs to include Brave, but not Chrome
         JunkCleaner.runningBundleIDs = { ["com.brave.Browser"] }
 
-        var trashedURLs: [URL] = []
-        JunkCleaner.trashRunner = { url in
-            trashedURLs.append(url)
+        var deletedURLs: [URL] = []
+        JunkCleaner.removalRunner = { url in
+            deletedURLs.append(url)
             try FileManager.default.removeItem(at: url)
         }
 
@@ -132,7 +132,7 @@ final class BrowserSchedulerTests: XCTestCase {
         XCTAssertTrue(cacheItems.allSatisfy(\.recommended), "Browser caches must be prechecked (recommended)")
         XCTAssertTrue(siteDataItems.allSatisfy { !$0.recommended }, "Browser site data must not be recommended")
 
-        // 2. Run cleanSelected(escalate: false) as automatic cleanup does
+        // 2. Run cleanSelected() as automatic cleanup does
         let cleanExp = expectation(description: "clean finishes")
         var cleanCancellable: AnyCancellable?
         cleanCancellable = engine.$phase.dropFirst().sink { phase in
@@ -140,20 +140,20 @@ final class BrowserSchedulerTests: XCTestCase {
                 cleanExp.fulfill()
             }
         }
-        engine.cleanSelected(escalate: false)
+        engine.cleanSelected()
         wait(for: [cleanExp], timeout: 20)
         cleanCancellable?.cancel()
 
         // 3. Verify outcomes:
-        // - Chrome cache target was trashed
-        XCTAssertTrue(trashedURLs.contains(where: { $0.path.contains("Google/Chrome") }),
-                      "Stopped browser (Chrome) cache targets should be trashed")
-        // - Brave cache target was NOT trashed (running)
-        XCTAssertFalse(trashedURLs.contains(where: { $0.path.contains("Brave-Browser") }),
-                       "Running browser (Brave) targets should NOT be trashed")
-        // - Site data was NOT trashed
-        XCTAssertFalse(trashedURLs.contains(where: { $0.path.contains("Cookies") }),
-                       "Browser site data targets should NOT be trashed during automatic pass")
+        // - Chrome cache target was deleted
+        XCTAssertTrue(deletedURLs.contains(where: { $0.path.contains("Google/Chrome") }),
+                      "Stopped browser (Chrome) cache targets should be deleted")
+        // - Brave cache target was NOT deleted (running)
+        XCTAssertFalse(deletedURLs.contains(where: { $0.path.contains("Brave-Browser") }),
+                       "Running browser (Brave) targets should NOT be deleted")
+        // - Site data was NOT deleted
+        XCTAssertFalse(deletedURLs.contains(where: { $0.path.contains("Cookies") }),
+                       "Browser site data targets should NOT be deleted during automatic pass")
         // - Skipped browsers recorded in engine
         XCTAssertEqual(engine.skippedBrowsers, ["Brave Browser"],
                        "Engine must report running browser in skippedBrowsers")

@@ -11,6 +11,7 @@ struct SpaceInventoryRow: Identifiable, Equatable {
     let location: SpaceInventory.Location
     let url: URL
     let size: Int64
+    var partial = false
 
     var id: String { url.path }
 }
@@ -311,13 +312,10 @@ enum SpaceInventory {
     /// The inventory rows for `home`, measured on demand by `JunkCleaner`. A
     /// location is skipped when it is absent, is a symbolic link, or overlaps a
     /// cleanable item of the same scan (the same path, or one inside the
-    /// other), so no byte is counted twice. Sizes are the allocated sizes of
-    /// `JunkCleaner.directorySize`, the helper the cleanable scans use. Once
-    /// `cancellation` is cancelled, no further location is measured and the
-    /// rows measured so far are returned.
+    /// other). When the map is available its walk already measured these roots.
     static func rows(home: String, excluding items: [JunkCleaner.Item],
-                     cancellation: CleanerSupport.ScanCancellation? = nil) -> [SpaceInventoryRow] {
-        let fm = FileManager.default
+                     cancellation: CleanerSupport.ScanCancellation? = nil,
+                     measured: [String: SpaceMapEntry]? = nil) -> [SpaceInventoryRow] {
         let claimed = items.map { $0.url.standardizedFileURL.path }
         return Location.allCases.compactMap { location -> SpaceInventoryRow? in
             guard cancellation?.isCancelled != true else { return nil }
@@ -327,10 +325,14 @@ enum SpaceInventory {
                 return nil
             }
             guard !claimed.contains(where: { overlaps($0, folder.path) }) else { return nil }
-            let size = JunkCleaner.directorySize(of: folder, fm: fm, cancellation: cancellation)
+            if let measured {
+                guard let entry = measured[physical.path] else { return nil }
+                return SpaceInventoryRow(location: location, url: folder, size: entry.size, partial: entry.partial)
+            }
+            let result = measuredSize(of: folder, cancellation: cancellation)
             // A size cut short by a cancel is not a measurement, so the row is dropped.
             guard cancellation?.isCancelled != true else { return nil }
-            return SpaceInventoryRow(location: location, url: folder, size: size)
+            return SpaceInventoryRow(location: location, url: folder, size: result.size, partial: !result.denials.isEmpty)
         }
     }
 
@@ -352,6 +354,7 @@ enum SpaceInventory {
     static func map(home: String = NSHomeDirectory(),
                     applications: String = "/Applications",
                     cancellation: CleanerSupport.ScanCancellation? = nil,
+                    onLocations: (([String: SpaceMapEntry]) -> Void)? = nil,
                     onProgress: ((SpaceMap) -> Void)? = nil) -> SpaceMap {
         let fm = FileManager.default
         let homeURL = URL(fileURLWithPath: home, isDirectory: true)
@@ -361,6 +364,10 @@ enum SpaceInventory {
         let libraryDevice = device(of: libraryURL)
         let applicationsDevice = device(of: applicationsURL)
         let volume = SpaceVolume.read(for: homeURL)
+        let walk = Walk()
+        walk.locations = Set(Location.allCases.compactMap {
+            UninstallerSupport.physicalRemovalURL(url(for: $0, home: home))?.path
+        })
 
         var entries: [SpaceMapEntry] = []
         var denials: [SpaceMapDenial] = []
@@ -391,11 +398,12 @@ enum SpaceInventory {
             }
             // A mount point is another volume, never part of this root's bytes.
             guard let containerDevice, folderDevice == containerDevice else { return }
-            let measured = measuredSize(of: folder, fm: fm, cancellation: cancellation)
+            let measured = measuredSize(of: folder, fm: fm, cancellation: cancellation, walk: walk)
             // A size cut by a cancel is not a measurement, so nothing is published.
             guard !isCancelled() else { return }
-            entries.append(SpaceMapEntry(url: folder, size: measured.size,
-                                         partial: !measured.denials.isEmpty))
+            let entry = SpaceMapEntry(url: folder, size: measured.size, partial: !measured.denials.isEmpty)
+            entries.append(entry)
+            if walk.locations.contains(folder.path) { walk.results[folder.path] = entry }
             denials.append(contentsOf: measured.denials)
             if isSystemData {
                 systemDataMeasured = true
@@ -417,6 +425,7 @@ enum SpaceInventory {
         for folder in folders(in: applicationsURL, cancellation: cancellation, denials: &denials) {
             measure(folder, on: applicationsDevice, isSystemData: false)
         }
+        if !isCancelled() { onLocations?(walk.results) }
         return snapshot()
     }
 
@@ -433,7 +442,7 @@ enum SpaceInventory {
               fm.fileExists(atPath: container.path) else { return [] }
         var failures: [SpaceMapDenial] = []
         guard let enumerator = fm.enumerator(
-            at: container,
+            at: physical,
             includingPropertiesForKeys: [.isDirectoryKey],
             options: [.skipsSubdirectoryDescendants],
             errorHandler: { failed, error in
@@ -462,6 +471,26 @@ enum SpaceInventory {
     static func measuredSize(of url: URL, fm: FileManager = .default,
                              cancellation: CleanerSupport.ScanCancellation? = nil)
         -> (size: Int64, denials: [SpaceMapDenial]) {
+        measuredSize(of: url, fm: fm, cancellation: cancellation, walk: Walk())
+    }
+
+    private final class Walk {
+        var locations: Set<String> = []
+        var results: [String: SpaceMapEntry] = [:]
+        var links: Set<UninstallerSupport.FileIdentity> = []
+
+        func bytes(_ url: URL, info: stat) -> Int64 {
+            if info.st_nlink > 1, (info.st_mode & S_IFMT) == S_IFREG {
+                let id = UninstallerSupport.FileIdentity(device: UInt64(info.st_dev), inode: UInt64(info.st_ino))
+                guard links.insert(id).inserted else { return 0 }
+            }
+            return SpaceInventory.allocatedSize(url)
+        }
+    }
+
+    private static func measuredSize(of url: URL, fm: FileManager,
+                                     cancellation: CleanerSupport.ScanCancellation?, walk: Walk)
+        -> (size: Int64, denials: [SpaceMapDenial]) {
         if UninstallerSupport.isSymbolicLink(url) { return (0, []) }
         guard cancellation?.isCancelled != true else { return (0, []) }
         var isDir: ObjCBool = false
@@ -486,17 +515,14 @@ enum SpaceInventory {
             return (0, [SpaceMapDenial(url: url, reason: .unavailable)])
         }
         var total: Int64 = 0
-        for case let item as URL in enumerator {
-            // A background queue never pops the thread pool: without this
-            // drain, every URL and resourceValues stays until the walk ends.
-            autoreleasepool { }
-            if cancellation?.isCancelled == true { break }
-            if UninstallerSupport.isSymbolicLink(item) {
-                // `NSDirectoryEnumerator` never enters symlinks; calling `skipDescendants()`
-                // on a non-directory would leave the skip armed for the next sibling folder.
+        while cancellation?.isCancelled != true, let item = enumerator.nextObject() as? URL {
+            var info = stat()
+            guard lstat(item.path, &info) == 0 else {
+                denials.append(SpaceMapDenial(url: item, reason: .unavailable))
                 continue
             }
-            let isDirectory = (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+            if (info.st_mode & S_IFMT) == S_IFLNK { continue }
+            let isDirectory = (info.st_mode & S_IFMT) == S_IFDIR
             if isDirectory {
                 // A directory whose device cannot be read is a refusal: its contents are not measured.
                 guard let itemDevice = device(of: item) else {
@@ -509,8 +535,18 @@ enum SpaceInventory {
                     enumerator.skipDescendants()
                     continue
                 }
+                if walk.locations.contains(item.path) {
+                    enumerator.skipDescendants()
+                    let nested = measuredSize(of: item, fm: fm, cancellation: cancellation, walk: walk)
+                    walk.results[item.path] = SpaceMapEntry(url: item, size: nested.size,
+                                                            partial: !nested.denials.isEmpty)
+                    denials += nested.denials
+                    total += nested.size
+                }
             }
-            total += allocatedSize(item)
+            total += autoreleasepool {
+                isDirectory ? allocatedSize(item) : walk.bytes(item, info: info)
+            }
         }
         return (total, denials)
     }
@@ -562,6 +598,7 @@ enum SpaceInventory {
         var entries: [SpaceDirectoryEntry] = []
         var denials: [SpaceMapDenial] = []
         var listingFailures: [SpaceMapDenial] = []
+        let walk = Walk()
         var lastPublication: UInt64?
 
         func snapshot() -> SpaceDirectorySnapshot {
@@ -627,7 +664,7 @@ enum SpaceInventory {
                     continue
                 }
                 guard childDevice == rootDevice else { continue }
-                let measured = measuredSize(of: child, fm: fm, cancellation: cancellation)
+                let measured = measuredSize(of: child, fm: fm, cancellation: cancellation, walk: walk)
                 // A size cut short by cancellation must never publish a partial entry.
                 guard !isCancelled() else { break }
                 entries.append(SpaceDirectoryEntry(
@@ -647,7 +684,12 @@ enum SpaceInventory {
                     isRegular = lstat(child.path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFREG
                 }
                 guard isRegular else { continue }
-                let size = allocatedSize(child)
+                var info = stat()
+                guard lstat(child.path, &info) == 0 else {
+                    denials.append(SpaceMapDenial(url: child, reason: .unavailable))
+                    continue
+                }
+                let size = walk.bytes(child, info: info)
                 guard !isCancelled() else { break }
                 entries.append(SpaceDirectoryEntry(
                     url: child,

@@ -4,7 +4,8 @@ Affects: [app-updates, monitor, uninstaller, cleaner, maintenance-tasks, media-t
 
 ### DEC-001 — Escopo fechado em módulos próprios
 
-O hexa contém exatamente: App Updates, Monitor de sistema, Uninstaller, Cleaner + Tarefas de manutenção, Media tools, Dynamic Island, Mixer por app, Keep Awake, Luz do teclado, Brilho de tela, Kill Process + Port Manager, Captura de tela + OCR de tela (com atalhos globais), Dock em uma tela, Ícones da menu bar, Gerenciador de janelas e Gerenciador de Inicialização.
+O hexa contém exatamente: App Updates, Monitor de sistema, Uninstaller, Cleaner + Tarefas de manutenção, Media tools, Dynamic Island, Mixer por app (com a troca da saída e da entrada de som do sistema), Keep Awake, Luz do teclado, Brilho de tela (com perfis de tela), Kill Process + Port Manager, Captura de tela + OCR de tela (com atalhos globais), Dock em uma tela, Ícones da barra de menus, Gerenciador de janelas, Gerenciador de Inicialização e Modo de limpeza.
+_Alterado 2026-12-23 — era: escopo sem Modo de limpeza, sem perfis de tela e com troca só da saída de som. Motivo: o operador pediu as três capacidades (DEC-056, DEC-057 e DEC-058)._
 _Alterado 2026-12-17 — era: escopo sem Gerenciador de Inicialização. Motivo: o operador incluiu o gerenciador de inicialização (inventário sob demanda de LaunchAgents/LaunchDaemons com liga/desliga reversível dos itens do usuário) no escopo._
 _Alterado 2026-11-22 — era: escopo sem Gerenciador de janelas. Motivo: o operador incluiu o módulo de Gerenciador de janelas (posicionamento por atalhos, grid visual e arrasto magnético sob demanda) no escopo._
 _Alterado 2026-11-08 — era: escopo sem Dock em uma tela nem Ícones da menu bar. Motivo: o operador confirmou os dois utilitários no escopo._
@@ -56,7 +57,11 @@ _Alterado 2026-11-10 — era: somente distribuição manual por DMG, sem auto-up
 
 ### DEC-013 — Brilho sem XDR e sem dimming de tampa
 
-O módulo de brilho cobre DDC onde suportado, dimming por software abaixo do mínimo e fallback por software. Fora do escopo: brilho acima do máximo (headroom HDR/XDR) e dimming da tela integrada com a tampa fechada. No Keep Awake com tampa fechada, a tela segue no brilho atual, sem escurecer.
+O módulo de brilho cobre DDC onde suportado, "Escurecimento extra" por software e fallback por software. Fora do escopo: brilho acima do máximo (headroom HDR/XDR) e dimming da tela integrada com a tampa fechada. No Keep Awake com tampa fechada, a tela segue no brilho atual, sem escurecer.
+
+"Escurecimento extra" é uma escolha única por monitor externo e conexão, igual para monitor que responde ou não à leitura DDC. Desligado, o controle ajusta o brilho do monitor. Ligado, o monitor fica no nível em que estava e o controle ajusta só a imagem. Os dois níveis ficam salvos separadamente: desligar volta ao nível do monitor; religar volta ao último escurecimento, com mínimo visível de 10%. Ao aplicar perfis, o mínimo também é 10%. Ao reconectar o monitor, o escurecimento extra volta com no mínimo 20%, mesmo quando a conexão DDC é reconhecida depois da tela.
+_Alterado 2026-12-27 — era: mínimo de 10% também na reconexão. Motivo: manter a tela legível ao reconectar o monitor._
+_Alterado 2026-12-23 — era: dimming por software abaixo do mínimo, em dois modos conforme a resposta do monitor ("Escurecer a imagem" e "Escurecimento extra" na faixa inferior do mesmo controle), sem nível salvo. Motivo: operador aprovou modo único com níveis separados e acesso pela central de comando._
 
 ### DEC-014 — Janela e tela unificadas por módulo
 
@@ -71,7 +76,12 @@ O hexa se localiza em 15 idiomas. Textos novos, em qualquer módulo ou superfíc
 
 ### DEC-020 — Conversas antigas do Claude Code como categoria manual de limpeza
 
-O Cleaner oferece as conversas antigas do Claude Code, em `~/.claude/projects`, como categoria de limpeza manual. Cada conversa é o par `<projeto>/<uuid>.jsonl` mais a pasta `<projeto>/<uuid>/`, movidos juntos para a Lixeira. A idade é a última atividade do par. O padrão é 30 dias, com as opções de 7, 14, 30, 60 e 90 dias, ou desligado com zero. Os itens nascem desmarcados, nunca entram no passe automático do agendamento e não são pré-selecionados. Conversas referenciadas pelo app desktop do Claude ficam de fora, para não quebrar a sessão dele. A memória do projeto e qualquer outro arquivo ficam fora da categoria.
+O Cleaner oferece as conversas antigas do Claude Code, em `~/.claude/projects`, como categoria de limpeza manual. Cada conversa é o par `<projeto>/<uuid>.jsonl` mais a pasta `<projeto>/<uuid>/`, apagados definitivamente na mesma ação. A idade é a última atividade do par. O padrão é 30 dias, com as opções de 7, 14, 30, 60 e 90 dias, ou desligado com zero. Os itens nascem desmarcados, nunca entram no passe automático do agendamento e não são pré-selecionados. Conversas referenciadas pelo app desktop do Claude ficam de fora, para não quebrar a sessão dele. A memória do projeto e qualquer outro arquivo ficam fora da categoria.
+_Alterado 2026-12-27 — era: conversa e pasta movidas juntas para a Lixeira. Motivo: excluir diretamente os itens selecionados sem exigir o esvaziamento posterior._
+
+### DEC-060 — Exclusão definitiva no Cleaner
+
+A limpeza manual, incluindo arquivos grandes e modelos locais, exige confirmação explícita da exclusão definitiva sem passar pela Lixeira. A categoria Lixeira continua limitada às entradas revisadas. A limpeza agendada só pode executar após aceite local específico para exclusão definitiva, inclusive em agendamentos anteriores. Sem aceite, o horário é preservado e a execução fica pausada. O Desinstalador mantém seu comportamento.
 
 ### DEC-021 — Piso de segurança e sem corte térmico no FanControl
 
@@ -158,7 +168,7 @@ Decisão do operador em 2026-11-07.
 
 ### DEC-041 — Fronteira dos ícones ocultos na menu bar
 
-Com "Ícones da menu bar" ligado, o chevron fica visível e acionável como fronteira: itens de outros apps à esquerda pertencem à seção oculta; itens à direita ficam sempre visíveis. Os itens do próprio macOS (Central de Controle, Tocando Agora, relógio e demais itens do sistema) ficam sempre visíveis, de qualquer lado do chevron. O módulo inicia recolhido. Um clique no chevron revela temporariamente os itens ocultos; outro clique recolhe imediatamente. O prazo de recolhimento é configurável como Instantâneo, 5 segundos (padrão) ou 10 segundos. Em todos os modos, clique fora da menu bar ou Escape recolhe imediatamente. Nos modos de 5 ou 10 segundos, o prazo é máximo desde a última interação na menu bar; clicar na barra reinicia a contagem. Instantâneo não mantém contagem e recolhe ao terminar a interação. Desligar o módulo libera todos os itens. Itens de apps cuja leitura falhou permanecem visíveis para evitar ocultar algo que o usuário não classificou. Um app que inicia com a seção recolhida entra na seção oculta por padrão, mesmo antes de a posição do seu item ser lida; a promoção para a seção visível é manual.
+Com "Ícones da barra de menus" ligado, o chevron fica visível e acionável como fronteira: itens de outros apps à esquerda pertencem à seção oculta; itens à direita ficam sempre visíveis. Os itens do próprio macOS (Central de Controle, Tocando Agora, relógio e demais itens do sistema) ficam sempre visíveis, de qualquer lado do chevron. O módulo inicia recolhido. Um clique no chevron revela temporariamente os itens ocultos; outro clique recolhe imediatamente. O prazo de recolhimento é configurável como Instantâneo, 5 segundos (padrão) ou 10 segundos. Em todos os modos, clique fora da menu bar ou Escape recolhe imediatamente. Nos modos de 5 ou 10 segundos, o prazo é máximo desde a última interação na menu bar; clicar na barra reinicia a contagem. Instantâneo não mantém contagem e recolhe ao terminar a interação. Desligar o módulo libera todos os itens. Itens de apps cuja leitura falhou permanecem visíveis para evitar ocultar algo que o usuário não classificou. Um app que inicia com a seção recolhida entra na seção oculta por padrão, mesmo antes de a posição do seu item ser lida; a promoção para a seção visível é manual.
 
 _Alterado 2026-11-09 — era: seção sempre oculta separada, com prazo temporário genérico. Motivo: remover “Sempre invisível” da v1, preservar seus itens na seção oculta comum e oferecer prazos de recolhimento explícitos._
 
@@ -196,7 +206,7 @@ Decisão do operador em 2026-11-25, por delegação ao agente.
 
 ### DEC-053 — Relógio expande os ícones ocultos enquanto a Central está aberta
 
-No macOS 27, com "Ícones da menu bar" ligado e a seção oculta recolhida, um clique no relógio da menu bar abre a Central de Notificações e revela os ícones ocultos, que ficam visíveis enquanto a Central estiver aberta e recolhem quando ela fecha. Se a Central fechar por um clique na menu bar fora do relógio, como num ícone que acabou de aparecer, os ícones continuam visíveis e passam a seguir o prazo de DEC-041. O recolhimento pelo fechamento da Central vale só para a revelação causada pelo clique no relógio: a revelação pelo chevron ou pelo atalho segue o prazo de DEC-041, e fechar a Central não a recolhe. Recolher pelo chevron antes de a Central fechar encerra a revelação, e o fechamento posterior não muda nada. Se a Central não abrir, a seção volta a recolher. O motivo é a restrição de visibilidade do macOS 27: ela bloqueia a Central e não há como abri-la sem liberar os ícones por um momento, então a revelação passa a ser deliberada em vez de um piscar.
+No macOS 27, com "Ícones da barra de menus" ligado e a seção oculta recolhida, um clique no relógio da menu bar abre a Central de Notificações e revela os ícones ocultos, que ficam visíveis enquanto a Central estiver aberta e recolhem quando ela fecha. Se a Central fechar por um clique na menu bar fora do relógio, como num ícone que acabou de aparecer, os ícones continuam visíveis e passam a seguir o prazo de DEC-041. O recolhimento pelo fechamento da Central vale só para a revelação causada pelo clique no relógio: a revelação pelo chevron ou pelo atalho segue o prazo de DEC-041, e fechar a Central não a recolhe. Recolher pelo chevron antes de a Central fechar encerra a revelação, e o fechamento posterior não muda nada. Se a Central não abrir, a seção volta a recolher. O motivo é a restrição de visibilidade do macOS 27: ela bloqueia a Central e não há como abri-la sem liberar os ícones por um momento, então a revelação passa a ser deliberada em vez de um piscar.
 
 Decisão do operador em 2026-12-06.
 
@@ -205,3 +215,43 @@ Decisão do operador em 2026-12-06.
 O Gerenciador de Inicialização inventaria, sob demanda e sem polling, os LaunchAgents e LaunchDaemons em `~/Library/LaunchAgents`, `/Library/LaunchAgents` e `/Library/LaunchDaemons`, tratando como órfão apenas o item com dois sinais independentes (todos os executáveis ausentes e nenhum dono vivo) e mantendo os casos indecidíveis explícitos. Itens do usuário podem ser desligados e restaurados com reversão (bootout verificado por `launchctl print` e renomear o plist para `.plist.disabled`, com `bootstrap` ao restaurar); itens de sistema são somente leitura na v1 e os itens de login de outros apps seguem gerenciados em Ajustes do Sistema, pois não há API pública para alterná-los. O módulo é opt-in e não entra sozinho na instalação de quem já usa o Hexa (DEC-050), sob o comportamento sob demanda de DEC-002.
 
 Decisão do operador em 2026-12-17.
+
+### DEC-056 — Perfis de tela são opt-in e guardam só níveis
+
+Um perfil guarda, para cada tela ajustável conectada, o nível do monitor, o nível da imagem e se o escurecimento extra está ligado. São até 4 perfis, criados, editados e excluídos na tela Telas; a edição reúne nome, troca dos níveis salvos e exclusão, e só vale ao salvar. Aplicar um perfil muda só as telas que ele conhece e que estão conectadas; as outras ficam como estão, e nenhum perfil liga, desliga ou reposiciona telas. Um nível de imagem abaixo do piso de escurecimento sobe até ele, para que um perfil nunca deixe a tela ilegível. Enquanto um perfil é aplicado, os controles de brilho ficam bloqueados e mostram carregamento. Perfis na central de comando e atalhos por perfil nascem desligados. Os perfis pertencem às telas de uma mesa e não viajam no backup de ajustes (DEC-051). Nada roda entre um clique e outro (DEC-002).
+
+Decisão do operador em 2026-12-23.
+
+### DEC-057 — Bloco de som na central de comando
+
+A central de comando pode mostrar um bloco próprio de som, com volume geral, mudo, saída e entrada do sistema. O bloco nasce desligado e pertence ao Mixer. A saída e a entrada são menus, e o usuário escolhe quais dispositivos aparecem neles; o dispositivo em uso aparece sempre. Sem nenhum escolhido, ou com todos desconectados, os menus listam todos. A saída e a entrada são sempre trocadas em separado: o Hexa nunca muda a entrada por causa de uma troca de saída, porque o microfone de um fone Bluetooth piora o som do próprio fone. O Hexa só escolhe a entrada e nunca lê o áudio dela, por isso não pede acesso ao microfone.
+
+Decisão do operador em 2026-12-23.
+
+### DEC-058 — Modo de limpeza sempre tem saída
+
+O Modo de limpeza bloqueia teclado, trackpad e mouse e deixa todas as telas pretas, com a instrução de saída visível, para o usuário limpar o Mac sem acionar nada. O módulo é opt-in (DEC-050) e exige Acessibilidade. A sessão só começa por ação do usuário e só escurece as telas depois que o bloqueio foi confirmado; se ele falhar, ou se um campo de senha protegido impedir a leitura do teclado, nada muda e o app explica o motivo. A sessão termina ao segurar Esc e Return por 3 segundos, sozinha depois de 3 minutos, ou quando o Mac repousa, bloqueia a tela, troca de usuário, perde a permissão ou o módulo é desinstalado. O botão de ligar e o Touch ID não podem ser bloqueados por um app, e a tela do módulo diz isso. O bloqueio, as janelas e os prazos só existem durante a sessão (DEC-002).
+
+Decisão do operador em 2026-12-23.
+
+### DEC-059 — Um nome só para cada coisa
+
+Estes nomes são únicos e valem no app e nos guias: **Central de comando** é a janela que abre no ícone da barra de menus; **Painel da ilha** é o painel dentro da Dynamic Island; **Limpeza** é o módulo que remove arquivos, e **Modo de limpeza** é o bloqueio da entrada para limpar o Mac; **Ajustes** são as opções do Hexa; **Recursos** é a página que ativa e desativa módulos ("Features" em inglês); **Energia e tela** é o grupo de Manter acordado e Telas. Em português se escreve "barra de menus" e "a Dynamic Island". Texto novo usa esses nomes, com o equivalente já adotado em cada idioma.
+
+Decisão do operador em 2026-12-23.
+
+### DEC-061 — Atividades de Manutenção
+
+A janela do hexa mostra Atividades no canto superior direito enquanto houver operações de Manutenção em andamento, aguardando ação ou com resultados recentes. As operações iniciadas pelo usuário continuam ao trocar de tela ou de modo. Cada item leva à operação ou ao resultado correspondente. A central oferece cancelamento onde o serviço permite, mantém a última execução de cada ação na sessão e permite dispensar resultados. O agendamento da Limpeza conserva as condições de visibilidade da DEC-002.
+
+### DEC-062 — Continuidade de operações sob demanda
+
+O teste de velocidade solicitado em Rede continua ao mudar de painel, com cancelamento explícito e encerramento ao desativar o módulo. A medição usa as transferências do próprio teste. A amostragem de tráfego do Monitor continua vinculada à visibilidade. Mídia conserva a seleção e o destino na sessão e permite voltar à exportação em curso. O Gerenciador de Inicialização conserva o inventário ao navegar e oferece nova varredura sob demanda.
+
+### DEC-063 — Atividades de Mídia, Rede e Inicialização
+
+A central acompanha a conversão de mídia e a extração de texto, com entradas independentes para a janela e a Dynamic Island. A retomada abre a ferramenta original ou a sessão de Arquivos da ilha. O teste de velocidade informa a etapa e volta à aba Rede. O Gerenciador de Inicialização publica a varredura solicitada e as mudanças confirmadas de itens do usuário. A central mostra progresso numérico quando medido e permite cancelar conversões e o teste de velocidade. A retomada não repete a operação.
+
+### DEC-064 — Reinício de aplicativos e ejeção de discos
+
+A Central de Atividades acompanha o reinício solicitado em Processos desde a espera pelo fechamento do aplicativo até a reabertura, falha ou expiração do prazo de 120 segundos. Um novo pedido substitui a espera anterior e registra seu cancelamento. A ejeção individual ou em lote apresenta o resultado por disco físico, inclusive depois que o volume sai da lista. A retomada abre Processos ou Discos e mostra os resultados da operação sem repeti-la. A desativação de um módulo preserva o acesso às atividades em curso e aos controles ainda disponíveis.

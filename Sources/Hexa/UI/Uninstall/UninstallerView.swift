@@ -15,7 +15,7 @@ struct UninstallerView: View {
     @State private var dropTargeted = false
     @State private var showingAppPicker = false
     @State private var pendingHomebrewRemoval: AppUninstaller.HomebrewRemovalConfirmation?
-    @State private var pendingQuitNames: [String] = []
+    @State private var pendingQuit: AppUninstaller.QuitConfirmation?
     @State private var showHomebrewDetails = false
     @State private var showRecentHistory = false
 
@@ -37,29 +37,30 @@ struct UninstallerView: View {
                     uninstaller.removeSelectedWithHomebrew(confirmation: confirmation)
                 }
             } message: { confirmation in
-                Text(String(format: l10n.s.homebrewConfirmUninstallBodyFormat, confirmation.packageDisplayNames))
+                Text(confirmation.message(l10n.s))
             }
             .alert(l10n.s.uninstallerQuitTitle,
-                   isPresented: Binding(get: { !pendingQuitNames.isEmpty },
-                                        set: { if !$0 { pendingQuitNames = [] } })) {
-                Button(l10n.s.uninstallerCancel, role: .cancel) {}
+                   isPresented: Binding(get: { pendingQuit != nil },
+                                        set: { if !$0 { pendingQuit = nil } }),
+                   presenting: pendingQuit) { review in
+                Button(l10n.s.uninstallerCancel, role: .cancel) { pendingQuit = nil }
                 Button(l10n.s.uninstallerQuitAndRemove, role: .destructive) {
-                    pendingQuitNames = []
-                    uninstaller.removeSelected(quitConfirmed: true)
+                    pendingQuit = nil
+                    uninstaller.removeSelected(review: review)
                 }
-            } message: {
-                Text(String(format: l10n.s.uninstallerQuitBodyFormat, pendingQuitNames.joined(separator: ", ")))
+            } message: { review in
+                Text(String(format: l10n.s.uninstallerQuitBodyFormat, review.names))
             }
             .alert(l10n.s.uninstallerForceQuitTitle,
-                   isPresented: Binding(get: { !uninstaller.appsThatDidNotQuit.isEmpty },
-                                        set: { if !$0 { uninstaller.keepRunningApps() } })) {
+                   isPresented: Binding(get: { uninstaller.pendingForceQuit != nil },
+                                        set: { if !$0 { uninstaller.keepRunningApps() } }),
+                   presenting: uninstaller.pendingForceQuit) { confirmation in
                 Button(l10n.s.uninstallerCancel, role: .cancel) { uninstaller.keepRunningApps() }
                 Button(l10n.s.uninstallerForceQuitAndRemove, role: .destructive) {
-                    uninstaller.forceQuitAndRemove()
+                    uninstaller.forceQuitAndRemove(confirmation)
                 }
-            } message: {
-                Text(String(format: l10n.s.uninstallerForceQuitBodyFormat,
-                            uninstaller.appsThatDidNotQuit.joined(separator: ", ")))
+            } message: { confirmation in
+                Text(String(format: l10n.s.uninstallerForceQuitBodyFormat, confirmation.review.names))
             }
     }
 
@@ -275,6 +276,12 @@ struct UninstallerView: View {
             HairlineDivider()
                 .padding(.horizontal, HexaTheme.Spacing.xxl)
             removalNotices
+            if let issue = evidenceStrings.scanWarning(uninstaller.scanIssues) {
+                HexaStatusNote(message: issue, icon: "exclamationmark.triangle.fill")
+            }
+            if let error = uninstaller.errorMessage, !error.isEmpty {
+                HexaStatusNote(message: error, icon: "exclamationmark.triangle.fill")
+            }
             homebrewStatus
             footer
         }
@@ -283,9 +290,9 @@ struct UninstallerView: View {
     private var selectionBar: some View {
         HStack(spacing: HexaTheme.Spacing.s) {
             Button(l10n.s.menuSelectAll) { uninstaller.selectAll() }
-                .disabled(uninstaller.items.allSatisfy(\.include))
+                .disabled(uninstaller.selectionLocked || uninstaller.items.allSatisfy(\.include))
             Button(l10n.s.uninstallerClearSelection) { uninstaller.selectNone() }
-                .disabled(!uninstaller.items.contains(where: \.include))
+                .disabled(uninstaller.selectionLocked || !uninstaller.items.contains(where: \.include))
             Spacer(minLength: 0)
         }
         .buttonStyle(.link)
@@ -328,6 +335,7 @@ struct UninstallerView: View {
         let evidence = AppUninstaller.formattedEvidence(for: item, strings: evidenceStrings)
         return HStack(spacing: HexaTheme.Spacing.s) {
             Toggle("", isOn: includeBinding(item))
+                .disabled(uninstaller.selectionLocked)
                 .labelsHidden()
                 .toggleStyle(.checkbox)
                 .accessibilityLabel(item.name)
@@ -387,13 +395,16 @@ struct UninstallerView: View {
                     } else {
                         uninstaller.reportInvalidHomebrewConfirmation()
                     }
-                } else if !uninstaller.appsQuitBySelection.isEmpty {
-                    pendingQuitNames = uninstaller.appsQuitBySelection
                 } else {
-                    uninstaller.removeSelected()
+                    let review = uninstaller.quitConfirmation
+                    if review.apps.isEmpty {
+                        uninstaller.removeSelected(review: review)
+                    } else {
+                        pendingQuit = review
+                    }
                 }
             },
-            primaryDisabled: !uninstaller.items.contains(where: \.include)
+            primaryDisabled: uninstaller.selectionLocked || !uninstaller.items.contains(where: \.include)
                              || (!uninstaller.selectedHomebrewPackages.isEmpty && homebrew.isBusy)
         ) {
             VStack(alignment: .leading, spacing: HexaTheme.Spacing.xs) {
@@ -441,7 +452,7 @@ struct UninstallerView: View {
                                             showDetails: $showHomebrewDetails,
                                             onCancel: homebrew.cancelOperation,
                                             onClear: homebrew.clearLog,
-                                            onOpenTerminal: homebrew.openTerminalFallback)
+                                            onOpenTerminal: uninstaller.openTerminalFallback)
                     .padding(.vertical, HexaTheme.Spacing.m)
                     .padding(.horizontal, HexaTheme.Spacing.xxl)
                 if let tap = homebrew.untrustedTap {
@@ -449,7 +460,7 @@ struct UninstallerView: View {
                         .padding(.horizontal, HexaTheme.Spacing.xxl)
                         .padding(.bottom, HexaTheme.Spacing.m)
                 }
-                if let error = uninstaller.errorMessage ?? homebrew.errorMessage, !error.isEmpty {
+                if let error = homebrew.errorMessage, uninstaller.errorMessage == nil, !error.isEmpty {
                     HexaStatusNote(message: error, icon: "exclamationmark.triangle.fill")
                         .padding(.horizontal, HexaTheme.Spacing.xxl)
                         .padding(.bottom, HexaTheme.Spacing.m)
@@ -493,14 +504,10 @@ struct UninstallerView: View {
                 Text(String(format: l10n.s.freedPermanentlyFormat, Self.byteString(freedPermanently)))
                     .font(.hexa(.body)).foregroundStyle(HexaTheme.fgSecondary)
             }
-            if movedToTrash > 0 {
-                Text(l10n.s.cleanerDoneNote)
-                    .font(.hexa(.label)).foregroundStyle(HexaTheme.fgTertiary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 340)
-            }
             if !failed.isEmpty {
                 UninstallFailureNote(items: failed).frame(width: 360)
+                Button(evidenceStrings.reviewFailed) { uninstaller.retryFailed() }
+                    .buttonStyle(HexaActionButtonStyle())
             }
             Button(l10n.s.uninstallerAnother) { uninstaller.reset() }
                 .controlSize(.large)

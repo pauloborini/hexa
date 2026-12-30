@@ -94,12 +94,13 @@ enum SettingsBackupSupport {
         DefaultsKey.launchAtLoginWanted,
         DefaultsKey.displaysSwitchedOff,
         DefaultsKey.displaysSwitchedOffFingerprints,
+        DefaultsKey.cleanerPermanentScheduleAccepted,
         DefaultsKey.cleanerLastAutoRun,
         // When the last check ran and what it found belong to one Mac.
         DefaultsKey.appUpdatesLastCheck,
         DefaultsKey.appUpdatesLastCount,
         DefaultsKey.appUpdatesNotifiedIDs,
-        DefaultsKey.cleanerLastAutoMovedToTrash,
+        DefaultsKey.cleanerLastAutoFreedBytes,
         DefaultsKey.cleanerLastAutoFailed,
         // A chosen folder is authority on one Mac, not portable configuration.
         // Restoring it elsewhere could search a different volume or trigger a
@@ -125,6 +126,8 @@ enum SettingsBackupSupport {
         DefaultsKey.fanControlResumeConfiguration,
         DefaultsKey.switcherNativeHotkeysSuppressed,
         DefaultsKey.systemShortcutsSuppressed,
+        // Profiles name the physical displays of one desk.
+        DefaultsKey.displayProfiles,
         // DDC capability belongs to one physical monitor on one Mac port.
         DefaultsKey.brightnessDDCWriteOnlyPaths,
         DefaultsKey.brightnessDDCWriteOnlyVerdicts,
@@ -134,7 +137,7 @@ enum SettingsBackupSupport {
         DefaultsKey.brightnessDDCReadChecksumRechecked,
         DefaultsKey.brightnessDDCHDMIConverterRechecked,
         DefaultsKey.brightnessForcedSoftwarePaths,
-        DefaultsKey.brightnessExtendedDimmingPaths,
+        DefaultsKey.brightnessDisplayLevels,
         // A fit measured against one Mac's camera housing would misfit another's.
         DefaultsKey.notchCameraFitWidth,
         DefaultsKey.notchCameraFitHeight,

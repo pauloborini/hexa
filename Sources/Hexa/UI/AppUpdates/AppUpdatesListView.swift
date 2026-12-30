@@ -20,14 +20,15 @@ struct AppUpdatesListView: View {
     var compact = false
 
     private var text: AppUpdateStrings { FeatureStrings.appUpdates(l10n.language) }
-    private var isBusy: Bool { updates.isChecking || homebrew.operation != nil }
+    private var isBusy: Bool { updates.isChecking || homebrew.isBusy || updates.externalUpdateActive }
     private var storeCoverageIncomplete: Bool {
         includeAppStore && !updates.appStoreAvailable
     }
     private var coverageIncomplete: Bool {
         updates.hasCheckedThisSession
             && !updates.isChecking
-            && (storeCoverageIncomplete || (includeOnlineCatalog && !updates.onlineCatalogAvailable))
+            && (updates.packageCheckIncomplete || !updates.uncheckedAppNames.isEmpty
+                || storeCoverageIncomplete || (includeOnlineCatalog && !updates.onlineCatalogAvailable))
     }
 
     var body: some View {
@@ -47,7 +48,7 @@ struct AppUpdatesListView: View {
             if coverageIncomplete {
                 incompleteCheck
             }
-            if let status = homebrew.operationStatus {
+            if let status = homebrew.operationStatus, status.action == .upgradeAll {
                 HomebrewOperationStatusView(status: status,
                                             log: homebrew.log,
                                             terminalFallbackCommand: homebrew.terminalFallbackCommand,
@@ -55,16 +56,18 @@ struct AppUpdatesListView: View {
                                             showDetails: $showOperationDetails,
                                             onCancel: homebrew.cancelOperation,
                                             onClear: homebrew.clearLog,
-                                            onOpenTerminal: homebrew.openTerminalFallback)
+                                            onOpenTerminal: updates.openUpgradeTerminal,
+                                            terminalDisabled: updates.externalUpdateActive)
                     .padding(HexaTheme.Spacing.xs)
                 // An upgrade from this list stopped on an untrusted tap; the
                 // card trusts it and runs the same upgrade again.
-                if status.action == .upgradeAll, let tap = homebrew.untrustedTap {
+                if let tap = homebrew.untrustedTap {
                     HomebrewTrustCard(tap: tap, compact: compact)
-                    if let error = homebrew.errorMessage, !error.isEmpty {
-                        HexaStatusNote(message: error, icon: "exclamationmark.triangle.fill")
-                            .lineLimit(3)
-                    }
+                }
+                if status.result == .needsTerminal || homebrew.untrustedTap != nil,
+                   let error = homebrew.errorMessage, !error.isEmpty {
+                    HexaStatusNote(message: error, icon: "exclamationmark.triangle.fill")
+                        .lineLimit(3)
                 }
             }
             if let error = updates.lastError, !error.isEmpty {
@@ -86,12 +89,13 @@ struct AppUpdatesListView: View {
                 .foregroundStyle(HexaTheme.fgSecondary)
             Spacer(minLength: 0)
             Button {
-                updates.check(forceCatalogRefresh: true)
+                if updates.isChecking { updates.cancelCheck() }
+                else { updates.check(forceCatalogRefresh: true) }
             } label: {
                 if updates.isChecking {
                     HStack(spacing: HexaTheme.Spacing.xs) {
                         ProgressView().controlSize(.mini)
-                        Text(text.checking)
+                        Text(l10n.s.uninstallerCancel)
                     }
                     .font(compact ? .hexa(.label) : .hexa(.body))
                 } else {
@@ -101,7 +105,7 @@ struct AppUpdatesListView: View {
             }
             .buttonStyle(HexaActionButtonStyle())
             .controlSize(.small)
-            .disabled(isBusy)
+            .disabled(!updates.isChecking && homebrew.operation != nil)
         }
     }
 
@@ -154,12 +158,20 @@ struct AppUpdatesListView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .help(updates.uncheckedAppNames.joined(separator: ", "))
             }
-            Text(text.onlineUnavailable)
-                .font(.hexa(.label))
-                .foregroundStyle(HexaTheme.fgSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if updates.packageCheckIncomplete {
+                Text(text.homebrewBadge)
+                    .font(.hexa(.label))
+                    .foregroundStyle(HexaTheme.fgSecondary)
+            }
+            if storeCoverageIncomplete || (includeOnlineCatalog && !updates.onlineCatalogAvailable) {
+                Text(text.onlineUnavailable)
+                    .font(.hexa(.label))
+                    .foregroundStyle(HexaTheme.fgSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if storeCoverageIncomplete {
                 Button(text.openAppStore) { updates.openAppStoreUpdates() }
+                    .disabled(updates.externalUpdateActive)
                     .buttonStyle(.link)
                     .font(.hexa(.label))
             }
@@ -251,7 +263,7 @@ struct AppUpdatesListView: View {
             // Height lands on whole rows, so the list never ends with half a
             // row peeking out of the panel. The formula label takes a row of
             // its own in the estimate.
-            let rowCount = apps.count + (formulas.isEmpty ? 0 : 1)
+            let rowCount = apps.count + formulas.count + (formulas.isEmpty ? 0 : 1)
             OverlayScrollView { rows }
                 .frame(height: Self.compactHeight(rowCount: rowCount))
         } else {

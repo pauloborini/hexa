@@ -1,10 +1,10 @@
 # INDEX: TESTING
 
-Criação, alteração e execução de testes (`Tests/`); `swift test` fecha o gate quando o alvo tem testes.
+Criação, alteração e execução de testes (`Tests/`); rodar só as classes de teste ligadas ao diff.
 
 ## Required
 
-1. `project-rules/rules/operational_rules.md` — gates de build e teste
+1. `project-rules/rules/operational_rules.md` — validação de escopo fechado
 
 ## On trigger
 

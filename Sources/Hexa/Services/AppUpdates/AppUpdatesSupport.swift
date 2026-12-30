@@ -47,6 +47,8 @@ enum AppUpdatesSupport {
         /// Brew kind of the package row (formula = CLI tool, cask = app),
         /// so a formula never shares an ID or a command with a same-named cask.
         var packageKind: HomebrewPackageKind? = nil
+        /// O número de build do feed pode ser diferente da versão exibida.
+        var targetBuild: String? = nil
 
         var canInstallInPlace: Bool { source == .packageManager && token != nil }
         var isSelectable: Bool { source != .onlineCatalog }
@@ -414,22 +416,18 @@ enum AppUpdatesSupport {
         var tokensClaimingPath: [String: Set<String>] = [:]
         var tokensClaimingName: [String: Set<String>] = [:]
         for record in installed {
-            if record.appPaths.isEmpty {
-                for name in candidateBundleNames(for: record) {
-                    tokensClaimingName[name, default: []].insert(record.token)
-                }
-            } else {
-                for path in record.appPaths {
-                    let key = URL(fileURLWithPath: path).standardizedFileURL.path
-                    tokensClaimingPath[key, default: []].insert(record.token)
-                }
+            for name in unqualifiedBundleNames(for: record) {
+                tokensClaimingName[name, default: []].insert(record.token)
+            }
+            for path in record.appPaths {
+                let key = URL(fileURLWithPath: path).standardizedFileURL.path
+                tokensClaimingPath[key, default: []].insert(record.token)
             }
         }
         var uncheckedApps: [InstalledApp] = []
         let items = outdated.compactMap { update -> Item? in
             guard update.kind == .cask, !update.isPinned else { return nil }
             guard !ignoredTokens.contains(update.name) else { return nil }
-            guard !isUncomparable(update.currentVersion) else { return nil }
             guard !ambiguousTokens.contains(update.name),
                   !ambiguousOutdatedNames.contains(update.name) else {
                 uncheckedApps += (groupedRecords[update.name] ?? [])
@@ -439,10 +437,10 @@ enum AppUpdatesSupport {
             }
             guard let record = recordsByToken[update.name] else { return nil }
             let bundles = packageBundleCandidates(for: record, apps: apps)
-            guard bundles.count == 1, let bundle = bundles.first, !bundle.isFromAppStore else {
-                // A receipt matching several bundles cannot say which one is
-                // outdated; store copies stay with the store source.
-                if bundles.count > 1 { uncheckedApps += bundles.filter { !$0.isFromAppStore } }
+            guard !isUncomparable(update.currentVersion),
+                  record.appPaths.count <= 1, record.appFileNames.count <= 1,
+                  bundles.count == 1, let bundle = bundles.first, !bundle.isFromAppStore else {
+                uncheckedApps += bundles.filter { !$0.isFromAppStore }
                 return nil
             }
             let claimedPath = URL(fileURLWithPath: bundle.path).standardizedFileURL.path
@@ -505,15 +503,8 @@ enum AppUpdatesSupport {
     static func packageBundleCandidates(for record: HomebrewCaskRecord,
                                         apps: [InstalledApp],
                                         homeDirectory: String = NSHomeDirectory()) -> [InstalledApp] {
-        if !record.appPaths.isEmpty {
-            let managedPaths = Set(record.appPaths.map {
-                URL(fileURLWithPath: $0).standardizedFileURL.path
-            })
-            return apps.filter {
-                managedPaths.contains(URL(fileURLWithPath: $0.path).standardizedFileURL.path)
-            }
-        }
-        let names = Set(candidateBundleNames(for: record))
+        let managedPaths = Set(record.appPaths.map { URL(fileURLWithPath: $0).standardizedFileURL.path })
+        let names = unqualifiedBundleNames(for: record)
         let standardDirectories = Set([
             URL(fileURLWithPath: "/Applications", isDirectory: true).standardizedFileURL.path,
             URL(fileURLWithPath: homeDirectory, isDirectory: true)
@@ -522,9 +513,19 @@ enum AppUpdatesSupport {
         ])
         return apps.filter {
             let url = URL(fileURLWithPath: $0.path).standardizedFileURL
-            return names.contains(url.lastPathComponent)
-                && standardDirectories.contains(url.deletingLastPathComponent().path)
+            return managedPaths.contains(url.standardizedFileURL.path)
+                || (names.contains(url.lastPathComponent)
+                    && standardDirectories.contains(url.deletingLastPathComponent().path))
         }
+    }
+
+    /// Only names without a known target path can match a standard directory.
+    /// A renamed artifact already contributes its target name, never its source.
+    private static func unqualifiedBundleNames(for record: HomebrewCaskRecord) -> Set<String> {
+        if record.appPaths.isEmpty { return Set(candidateBundleNames(for: record)) }
+        return Set(record.appFileNames).subtracting(record.appPaths.map {
+            URL(fileURLWithPath: $0).lastPathComponent
+        })
     }
 
     /// App bundles a package might have put in place. Some packages install
@@ -548,12 +549,19 @@ enum AppUpdatesSupport {
         // Only store copies the lookup would really ask about can dispute
         // an identity: a direct download sharing the bundle ID (Xcode-beta
         // next to the store Xcode) is never a store candidate.
-        splitAmbiguousCopies(apps.filter { app in
-            app.isFromAppStore
-                && !app.bundleID.isEmpty
-                && !app.version.isEmpty
-                && !coveredPaths.contains(app.path)
+        let split = splitAmbiguousCopies(apps.filter {
+            $0.isFromAppStore && !coveredPaths.contains($0.path)
         })
+        var checked: [InstalledApp] = []
+        var unchecked = split.ambiguous
+        for app in split.candidates {
+            if app.bundleID.isEmpty || isUncomparable(app.version) {
+                unchecked.append(app)
+            } else {
+                checked.append(app)
+            }
+        }
+        return (checked, unchecked)
     }
 
     /// Copies sharing one bundle ID among the apps a single source would
@@ -640,7 +648,7 @@ enum AppUpdatesSupport {
             guard result["kind"] as? String == "mac-software" else { continue }
             guard let bundleID = result["bundleId"] as? String,
                   let version = result["version"] as? String,
-                  !version.isEmpty else { continue }
+                  !isUncomparable(version) else { continue }
             entries[bundleID] = StoreEntry(bundleID: bundleID,
                                            version: version,
                                            minimumOSVersion: result["minimumOsVersion"] as? String,
@@ -981,6 +989,20 @@ enum AppUpdatesSupport {
                     && $0.hasSuffix(".app") && !$0.contains(where: { "*?[]".contains($0) })
             }.map { ($0 as NSString).lastPathComponent }
         }
+    }
+
+    /// Só a versão instalada da mesma cópia confirma a atualização solicitada.
+    /// Uma linha pode desaparecer por falta de cobertura, filtros ou indisponibilidade.
+    static func confirmedUpdates(_ targets: [Item], installed: [InstalledApp]) -> Int {
+        targets.filter { target in
+            guard let path = target.bundlePath, let id = target.bundleID,
+                  let app = installed.first(where: { $0.path == path && $0.bundleID == id })
+            else { return false }
+            let expected = target.targetBuild ?? target.latestVersion
+            let actual = target.targetBuild == nil ? app.version : app.buildVersion
+            guard isComparableCatalogVersion(actual), isComparableCatalogVersion(expected) else { return false }
+            return !isNewer(expected, than: actual)
+        }.count
     }
 
     /// One list for the panel: apps that can be updated on the spot first,

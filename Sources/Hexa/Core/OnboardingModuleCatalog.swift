@@ -8,7 +8,7 @@ import Foundation
 /// separados e a luz do teclado viajando com o Brilho.
 ///
 /// O grupo é a unidade que o usuário vê, e cada caso carrega a lista final
-/// COMPLETA dos recursos que ele cobre. A união das 17 listas é exatamente
+/// COMPLETA dos recursos que ele cobre. A união das 18 listas é exatamente
 /// `AppFeature.allCases`: um recurso novo no catálogo do app obriga a uma
 /// decisão explícita sobre a linha que o recebe, em vez de não aparecer em
 /// lugar nenhum.
@@ -29,6 +29,7 @@ enum OnboardingModule: String, CaseIterable {
     case dockDisplayLock
     case menuBarHiding
     case windowManager
+    case cleaningMode
     case screenCapture
 
     /// A lista final completa do grupo, nunca um subconjunto: é ela que a linha
@@ -70,6 +71,8 @@ enum OnboardingModule: String, CaseIterable {
             return [.menuBarHiding]
         case .windowManager:
             return [.windowManager]
+        case .cleaningMode:
+            return [.cleaningMode]
         case .screenCapture:
             return [.screenshot, .screenOCR]
         }
@@ -88,7 +91,7 @@ enum OnboardingModule: String, CaseIterable {
             return hub.groupMonitor
         case .dynamicIsland, .screenCapture, .appUpdates, .fanControl, .uninstaller, .mediaTools,
              .mixer, .keepAwake, .brightness, .killProcess, .portManager, .startupManager, .dockDisplayLock, .menuBarHiding,
-             .windowManager:
+             .windowManager, .cleaningMode:
             return features[0].hubTitle(s, hub: hub)
         }
     }
@@ -106,7 +109,8 @@ enum OnboardingModule: String, CaseIterable {
         case .screenCapture:
             return hub.onboardingModuleCaptureDescription
         case .appUpdates, .fanControl, .uninstaller, .mediaTools, .mixer, .keepAwake, .brightness,
-             .killProcess, .portManager, .startupManager, .dockDisplayLock, .menuBarHiding, .windowManager:
+             .killProcess, .portManager, .startupManager, .dockDisplayLock, .menuBarHiding, .windowManager,
+             .cleaningMode:
             return features[0].hubDescription(hub)
         }
     }

@@ -75,7 +75,7 @@ extension FeatureStrings {
             calendars: "Calendars shown")
         case .ptBR: return NotchCalendarStrings(
             title: "Calendário",
-            description: "Veja o mês e seus próximos compromissos no Dynamic Island.",
+            description: "Veja o mês e seus próximos compromissos na Dynamic Island.",
             permission: "Leia seus calendários para mostrar os próximos compromissos. Os eventos ficam neste Mac.",
             allow: "Permitir acesso ao calendário",
             denied: "Permita o acesso ao calendário nos Ajustes do Sistema para ver seus compromissos.",

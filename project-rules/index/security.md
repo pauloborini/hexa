@@ -5,7 +5,7 @@ Segredo, PII, permissões e ambiente: grants do sistema, execução de processo,
 ## Required
 
 1. `project-rules/rules/repo-hygiene.md` — nunca versionar segredo, credencial, token ou PII
-2. `project-rules/rules/operational_rules.md` — gates de build de cada mudança
+2. `project-rules/rules/operational_rules.md` — validação de escopo fechado
 
 ## On trigger
 

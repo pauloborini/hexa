@@ -19,7 +19,7 @@ enum StartupActionError: Equatable, Error {
          printVerificationFailed, renameFailed, bootstrapFailed, incompleteTransition
 }
 
-enum StartupAction {
+enum StartupAction: Hashable {
     case disable, restore
 }
 
@@ -48,6 +48,22 @@ final class StartupManagerService: ObservableObject {
     @Published var query = ""
     @Published var scopeFilter: StartupScopeFilter = .all
     @Published private(set) var lastActionError: StartupActionError?
+    @Published var revealID: String?
+    private var lastActionID: String?
+    private var lastActionIdentity: StartupPlistIdentity?
+    private var revealAfterAction = false
+
+    /// Revele o item original ou o novo caminho após a mudança, sem repetir o comando.
+    func revealLastAction() {
+        guard let id = actingID ?? lastActionID, let identity = lastActionIdentity,
+              entries.contains(where: { $0.id == id && $0.item.identity == identity }) else { return }
+        revealAfterAction = actingID != nil
+        if !filteredEntries.contains(where: { $0.id == id }) {
+            scopeFilter = .all
+            query = ""
+        }
+        revealID = id
+    }
 
     /// Injectable runner with a five-second bound in production.
     var launchctlRunner: ([String]) -> (status: Int32, output: String) = { arguments in
@@ -99,9 +115,12 @@ final class StartupManagerService: ObservableObject {
 
     /// Inventory reads and writes are mutually exclusive until publication.
     @MainActor
-    func refresh() async {
+    func refresh(userRequested: Bool = true) async {
         guard canChangeInventory else { return }
         inventoryRevision += 1
+        if userRequested {
+            ActivityCenter.shared.start(.startupScan)
+        }
         phase = .scanning
         let result = await Task.detached(priority: .userInitiated) {
             Self.scanInventory()
@@ -114,6 +133,12 @@ final class StartupManagerService: ObservableObject {
             phase = .failed
         }
         statusRefreshRevision += 1
+        if userRequested {
+            let detail = String(format: FeatureStrings.startupManager(L10n.shared.language).itemCountFormat,
+                                result.entries.count)
+            ActivityCenter.shared.update(.startupScan, phase == .loaded ? .completed : .failed,
+                                         detail: phase == .loaded ? detail : nil)
+        }
     }
 
     private static let systemRoots: [(path: String, domain: StartupItemDomain)] = [
@@ -261,6 +286,20 @@ final class StartupManagerService: ObservableObject {
     @MainActor
     func apply(_ action: StartupAction, to confirmed: StartupEntry) async {
         guard canChangeInventory else { return }
+        let activity = ActivityCenter.Action.startupChange(action)
+        let center = ActivityCenter.shared
+        center.dismiss(.startupChange(action == .disable ? .restore : .disable))
+        lastActionID = confirmed.id
+        lastActionIdentity = confirmed.item.identity
+        revealAfterAction = false
+        center.start(activity, detail: confirmed.item.label ?? confirmed.item.plistURL.lastPathComponent)
+        defer {
+            let status: ActivityCenter.Status
+            if lastActionError != nil { status = .failed }
+            else if phase == .failed { status = .partial }
+            else { status = .completed }
+            center.update(activity, status)
+        }
         guard entries.contains(where: { $0.item == confirmed.item }),
               let identity = confirmed.item.identity, let label = confirmed.item.label else {
             lastActionError = .identityChanged
@@ -301,6 +340,8 @@ final class StartupManagerService: ObservableObject {
         defer {
             actingID = nil
             statusRefreshRevision += 1
+            if revealAfterAction { revealLastAction() }
+            revealAfterAction = false
         }
         let result = await Task.detached(priority: .userInitiated) {
             var observed: StartupJobStatus = .unknown
@@ -323,6 +364,7 @@ final class StartupManagerService: ObservableObject {
             entries = result.inventory.entries.map { entry in
                 var entry = entry
                 if entry.item.domain == .userAgents, entry.item.label == label,
+                   entry.item.identity == identity,
                    entry.item.plistURL == source || entry.item.plistURL == destination {
                     entry.jobStatus = Self.status(result.observed, for: entry.item)
                 } else if let previous = previousEntries[entry.id], previous.item == entry.item {
@@ -335,6 +377,11 @@ final class StartupManagerService: ObservableObject {
             phase = .failed
         }
         lastActionError = result.error
+        if unavailableRoots.isEmpty, entries.contains(where: {
+            $0.id == destination.path && $0.item.identity == identity
+        }) {
+            lastActionID = destination.path
+        }
     }
 
     private static func performDisable(

@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import feed_prepare
+import release_version
 import write_cask
 
 HERE = Path(__file__).resolve().parent
@@ -225,12 +226,13 @@ class FeedPrepareTests(unittest.TestCase):
             self.skipTest("HEXA_CURRENT_DMG ausente; prova live do generate_appcast não executada")
         if not bindir or not (Path(bindir) / "generate_appcast").is_file():
             self.skipTest("SPARKLE_BIN/generate_appcast ausente; prova live não executada")
+        version = release_version.current_version()
         live_dir = Path(tempfile.mkdtemp(prefix="hexa-feed-live-"))
         try:
             with mock.patch.dict(os.environ, {"SPARKLE_BIN": bindir}):
                 result = feed_prepare.prepare_appcast(
                     Path(dmg),
-                    VERSION,
+                    version,
                     live_dir,
                     inject_signature=False,
                 )
@@ -238,7 +240,7 @@ class FeedPrepareTests(unittest.TestCase):
             self.assertTrue(appcast.is_file(), msg=result.error)
             xml = appcast.read_text()
             self.assertIn("<item>", xml)
-            self.assertIn(DMG_NAME, xml)
+            self.assertIn(feed_prepare.enclosure_url(version), xml)
             self.assertNotIn("SUFeedURL", xml)
         finally:
             shutil.rmtree(live_dir, ignore_errors=True)

@@ -34,19 +34,20 @@ O hexa organiza suas ferramentas em uma janela única com barra lateral unificad
 | Módulo | Resumo Operacional | Diferencial Técnico |
 |---|---|---|
 | **App Updates** | Atualização de apps da Mac App Store, Homebrew Casks e ferramentas de CLI. | Execução sob demanda via processos isolados; sem Homebrew instalado, a fonte Homebrew fica silenciosa, sem alertas recorrentes (DEC-004). |
-| **Monitor de Sistema** | Telemetria em tempo real de CPU, GPU, RAM, disco, rede, sensores de bateria e Fan Control. | Amostragem estritamente vinculada à visibilidade do painel; leituras compactas na menu bar são opcionais (DEC-003). |
+| **Monitor de Sistema** | Telemetria em tempo real de CPU, GPU, RAM, disco, rede, sensores de bateria e Fan Control. | Amostragem estritamente vinculada à visibilidade do painel; leituras compactas na barra de menus são opcionais (DEC-003). |
 | **Uninstaller** | Desinstalação completa de aplicativos com varredura profunda de arquivos residuais. | Inspeciona Application Support, Caches, Containers, Preferences e Logs com atalho "Selecionar Tudo". |
-| **Cleaner + Manutenção** | Limpeza de caches do sistema, logs, sobras, conversas do Claude Code e rotinas de manutenção. | Inclui conversas antigas do Claude Code (`~/.claude/projects`, DEC-020), flush DNS com autenticação nativa (DEC-035) e purge de RAM. |
+| **Limpeza + Manutenção** | Limpeza de caches do sistema, logs, sobras, conversas do Claude Code e rotinas de manutenção. | Inclui conversas antigas do Claude Code (`~/.claude/projects`, DEC-020), flush DNS com autenticação nativa (DEC-035) e purge de RAM. |
 | **Media Tools** | Compressor de vídeo e de imagem, criador de GIFs e extrator de texto por OCR. | Processamento local acelerado por AVFoundation, ImageIO e Vision no Apple Silicon. |
 | **Dynamic Island** | Central de interação no entalhe físico (notch) dos MacBooks com widgets modulares. | Controles rápidos como interface padrão (DEC-006), dimensão exata do notch (DEC-007) e grade fixa de atalhos (DEC-008). |
-| **Mixer por App** | Ajuste independente de volume para cada aplicativo aberto no sistema operacional. | Opera diretamente via CoreAudio sem instalar extensões de kernel (kexts) ou drivers de terceiros. |
+| **Mixer por App** | Ajuste independente de volume para cada aplicativo aberto e troca da saída e da entrada de som. | Opera diretamente via CoreAudio sem instalar extensões de kernel (kexts) ou drivers de terceiros; bloco de som opcional na central de comando (DEC-057). |
 | **Keep Awake** | Prevenção de suspensão do sistema, desligamento de tela e automações inteligentes. | Suporte a operação com tampa fechada (clamshell), automação por monitor externo, fonte de energia ou app em execução e piso de bateria (DEC-034). |
 | **Luz do Teclado** | Controle da intensidade da retroiluminação do teclado integrado do Mac. | Ajuste contínuo por controle deslizante e atalhos, na mesma tela do Brilho. |
-| **Brilho de Tela** | Central de controle para telas integradas e múltiplos monitores externos. | Suporte a protocolo DDC/CI (incluindo adaptadores HDMI com retorno automático quando disponível) e atenuação por software abaixo do mínimo (DEC-013). |
+| **Brilho de Tela** | Controle das telas integradas e múltiplos monitores externos, com perfis de tela (DEC-056). | Suporte a protocolo DDC/CI (incluindo adaptadores HDMI com retorno automático quando disponível) e escurecimento extra da imagem por software (DEC-013). |
 | **Kill Process + Port Manager** | Monitor e encerramento forçado de processos e liberação imediata de portas de rede. | Mapeia instantaneamente portas TCP em escuta e encerra o processo associado para liberar a porta em um clique. |
 | **Dock em uma tela** | Mantém o Dock fixo na tela escolhida quando há vários monitores. | Impede que o Dock vá para outra tela quando o ponteiro chega à borda; segure Option para movê-lo de propósito. |
-| **Ícones da menu bar** | Oculta os ícones de outros apps à esquerda do chevron e revela com um clique. | Recolhe de novo após o prazo escolhido (Instantâneo, 5 s ou 10 s); os itens do próprio macOS ficam sempre visíveis (DEC-041). |
+| **Ícones da barra de menus** | Oculta os ícones de outros apps à esquerda do chevron e revela com um clique. | Recolhe de novo após o prazo escolhido (Instantâneo, 5 s ou 10 s); os itens do próprio macOS ficam sempre visíveis (DEC-041). |
 | **Gerenciador de Janelas** | Organização de janelas em metades, terços, 4 colunas (25%), quadrantes, grade visual e arrasto magnético às bordas. | Ciclo progressivo de posições na mesma largura (DEC-044), transferência entre telas, restauração do quadro anterior, respeito ao tamanho mínimo e execução sob demanda por eventos (DEC-002). |
+| **Modo de Limpeza** | Bloqueia teclado, trackpad e mouse e deixa as telas pretas para limpar o Mac. | Só escurece depois de confirmar o bloqueio; sai segurando Esc e Return e termina sozinho em 3 minutos (DEC-058). |
 | **Captura de Tela + OCR** | Captura em área, janela viva sob o cursor, tela inteira ou rolagem com editor embutido e leitura óptica. | Salvamento automático configurável (DEC-030), prévia opt-in (DEC-024), leitura de múltiplos QR codes e OCR em Apple Vision com guarda ao descartar texto aberto. |
 
 ---
@@ -88,7 +89,7 @@ cd hexa
 ./build.sh --release
 ```
 
-O aplicativo compilado e assinado localmente estará disponível em `build/hexa.app`. É preciso Xcode 16 ou superior e uma identidade de assinatura no Keychain; no macOS 27, o módulo Ícones da menu bar só funciona em build assinado com Developer ID. Detalhes no [guia de compilação](_app-vault/docs/guides/building.md).
+O aplicativo compilado e assinado localmente estará disponível em `build/hexa.app`. É preciso Xcode 16 ou superior e uma identidade de assinatura no Keychain; no macOS 27, o módulo Ícones da barra de menus só funciona em build assinado com Developer ID. Detalhes no [guia de compilação](_app-vault/docs/guides/building.md).
 
 ### Atualizações
 
@@ -102,12 +103,12 @@ O hexa adota um modelo de **solicitação estritamente sob demanda**: cada permi
 
 | Permissão | Módulos Requerentes | Finalidade Principal |
 |---|---|---|
-| **Acessibilidade** | Mixer, Brilho, Dynamic Island, Keep Awake, Dock em uma tela, Ícones da menu bar, Gerenciador de janelas | Ajuste de volume por app, controle de luminosidade, posição do Dock, ocultação de itens da barra de menus e posicionamento de janelas por atalhos ou arrasto magnético. |
+| **Acessibilidade** | Mixer, Brilho, Dynamic Island, Keep Awake, Dock em uma tela, Ícones da barra de menus, Gerenciador de janelas, Modo de limpeza | Ajuste de volume por app, controle de luminosidade, posição do Dock, ocultação de itens da barra de menus, posicionamento de janelas por atalhos ou arrasto magnético e bloqueio da entrada durante a limpeza. |
 | **Gravação de Tela** | Captura de Tela, OCR de Tela, Dynamic Island (Observar) | Captura de janelas, monitoramento de áreas do display e reconhecimento visual de texto. |
-| **Acesso Total ao Disco** | Cleaner, Uninstaller | Localização e remoção de arquivos residuais e caches em diretórios protegidos (opcional). |
-| **Arquivos e Pastas** | Captura de Tela, Cleaner, Dynamic Island (Downloads) | Gravação direta de capturas na Mesa ou Documentos e acompanhamento de downloads. |
-| **Notificações** | Keep Awake, Dynamic Island (Observar), Cleaner | Avisos operacionais de conclusão de timers e término de rotinas de limpeza. |
-| **Automação (Finder, Terminal e reprodutores)** | Cleaner, Uninstaller, App Updates, Dynamic Island | Lixeira via Finder quando a remoção comum falha, comandos do Homebrew no Terminal quando pedem senha e controle de reprodução de players. |
+| **Acesso Total ao Disco** | Limpeza, Uninstaller | Localização e remoção de arquivos residuais e caches em diretórios protegidos (opcional). |
+| **Arquivos e Pastas** | Captura de Tela, Limpeza, Dynamic Island (Downloads) | Gravação direta de capturas na Mesa ou Documentos e acompanhamento de downloads. |
+| **Notificações** | Keep Awake, Dynamic Island (Observar), Limpeza | Avisos operacionais de conclusão de timers e término de rotinas de limpeza. |
+| **Automação (Finder, Terminal e reprodutores)** | Limpeza, Uninstaller, App Updates, Dynamic Island | Lixeira via Finder quando a remoção comum falha, comandos do Homebrew no Terminal quando pedem senha e controle de reprodução de players. |
 | **Áudio dos Aplicativos** | Dynamic Island (Equalizador), Mixer | Volume independente por app no Mixer e visualizador de áudio na ilha. |
 | **Gerenciamento de Apps** | App Updates | Atualização de aplicativos instalados em `/Applications`. |
 | **Bluetooth** | Monitor de Sistema (Energia), Dynamic Island (Acessórios) | Consulta de carga da bateria de periféricos sem fio (AirPods, teclados e mouses). |

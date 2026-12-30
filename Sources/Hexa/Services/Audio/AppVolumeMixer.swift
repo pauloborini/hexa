@@ -20,6 +20,15 @@ struct MixerOutputDevice: Identifiable, Equatable {
     fileprivate let audioObjectID: AudioObjectID
 }
 
+/// One device the system can record from.
+struct MixerInputDevice: Identifiable, Equatable {
+    let uid: String
+    let name: String
+    fileprivate let audioObjectID: AudioObjectID
+
+    var id: String { uid }
+}
+
 /// One app in the mixer: every audio-producing process it is responsible for,
 /// rolled into a single row.
 struct MixerApp: Identifiable, Equatable {
@@ -87,6 +96,9 @@ final class AppVolumeMixer: ObservableObject {
     @Published private(set) var systemOutputVolume: Double?
     @Published private(set) var systemOutputMuted: Bool?
     @Published private(set) var outputSwitchError: String?
+    @Published private(set) var inputDevices: [MixerInputDevice] = []
+    @Published private(set) var currentInputDeviceUID: String?
+    @Published private(set) var inputSwitchError: String?
     /// Set when tap creation fails with a permission error, so the panel can
     /// point at the System Audio Recording consent.
     @Published private(set) var needsPermission = false
@@ -219,6 +231,7 @@ final class AppVolumeMixer: ObservableObject {
         installListener(selector: kAudioHardwarePropertyDevices)
         installListener(selector: kAudioHardwarePropertyDefaultOutputDevice)
         installListener(selector: kAudioHardwarePropertyDefaultSystemOutputDevice)
+        installListener(selector: kAudioHardwarePropertyDefaultInputDevice)
         if processMonitoringEnabled, Self.isSupported {
             installListener(selector: kAudioHardwarePropertyProcessObjectList)
         }
@@ -289,6 +302,9 @@ final class AppVolumeMixer: ObservableObject {
         if systemOutputVolume != nil { systemOutputVolume = nil }
         if systemOutputMuted != nil { systemOutputMuted = nil }
         if outputSwitchError != nil { outputSwitchError = nil }
+        if !inputDevices.isEmpty { inputDevices = [] }
+        if currentInputDeviceUID != nil { currentInputDeviceUID = nil }
+        if inputSwitchError != nil { inputSwitchError = nil }
         if needsPermission { needsPermission = false }
         processMonitoringEnabled = false
     }
@@ -786,11 +802,11 @@ final class AppVolumeMixer: ObservableObject {
     /// asynchronously and publishes its result.
     @discardableResult
     func setUniversalOutputDeviceUID(_ uid: String) -> Bool {
-        setDefaultOutputDeviceUID(uid)
+        setDefaultOutputDeviceUID(uid, resetAppRoutes: true)
     }
 
     @discardableResult
-    private func setDefaultOutputDeviceUID(_ uid: String) -> Bool {
+    func setDefaultOutputDeviceUID(_ uid: String, resetAppRoutes: Bool = false) -> Bool {
         guard let sanitized = Defaults.sanitizedAppOutputDeviceUID(uid),
               let device = outputDevices.first(where: { $0.uid == sanitized && $0.canBeDefaultOutput }) else {
             outputSwitchError = L10n.shared.s.mixerOutputUnavailable
@@ -804,13 +820,13 @@ final class AppVolumeMixer: ObservableObject {
             let status = Self.setDefaultDevice(device.audioObjectID,
                                                selector: kAudioHardwarePropertyDefaultOutputDevice)
             DispatchQueue.main.async {
-                self?.finishDefaultOutputSwitch(to: device, status: status)
+                self?.finishDefaultOutputSwitch(to: device, status: status, resetAppRoutes: resetAppRoutes)
             }
         }
         return true
     }
 
-    private func finishDefaultOutputSwitch(to device: MixerOutputDevice, status: OSStatus) {
+    private func finishDefaultOutputSwitch(to device: MixerOutputDevice, status: OSStatus, resetAppRoutes: Bool) {
         guard status == noErr else {
             outputSwitchError = "OSStatus \(status)"
             refreshApps()
@@ -823,11 +839,11 @@ final class AppVolumeMixer: ObservableObject {
         // of this method replaces it.
         refresh.discardInFlight()
         let savedOutputUIDs = savedOutputDeviceUIDs()
-        let preferences = MixerRoutingSupport.preferencesAfterUniversalOutputSwitch(
-            outputDeviceUIDs: savedOutputUIDs,
-            volumes: savedVolumes(),
-            switchSucceeded: true)
-        persistOutputDeviceUIDs(preferences.outputDeviceUIDs)
+        let preferences = resetAppRoutes
+            ? MixerRoutingSupport.preferencesAfterUniversalOutputSwitch(
+                outputDeviceUIDs: savedOutputUIDs, volumes: savedVolumes(), switchSucceeded: true)
+            : MixerOutputPreferences(outputDeviceUIDs: savedOutputUIDs, volumes: savedVolumes())
+        if resetAppRoutes { persistOutputDeviceUIDs(preferences.outputDeviceUIDs) }
 
         currentOutputDeviceUID = device.uid
         outputDevices = outputDevices.map { outputDevice in
@@ -886,6 +902,33 @@ final class AppVolumeMixer: ObservableObject {
                 self.outputSwitchError = nil
                 self.refresh.discardInFlight()
                 self.currentSystemSoundOutputDeviceUID = device.uid
+                self.refreshApps()
+            }
+        }
+        return true
+    }
+
+    /// Changes only what the system records from. No audio is ever read here,
+    /// so this needs no microphone permission.
+    @discardableResult
+    func setInputDeviceUID(_ uid: String) -> Bool {
+        guard let device = inputDevices.first(where: { $0.uid == uid }) else {
+            inputSwitchError = FeatureStrings.sound(L10n.shared.language).inputUnavailable
+            refreshApps()
+            return false
+        }
+        halQueue.async { [weak self] in
+            let status = Self.setDefaultDevice(device.audioObjectID,
+                                               selector: kAudioHardwarePropertyDefaultInputDevice)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if status == noErr {
+                    self.inputSwitchError = nil
+                    self.refresh.discardInFlight()
+                    self.currentInputDeviceUID = device.uid
+                } else {
+                    self.inputSwitchError = "OSStatus \(status)"
+                }
                 self.refreshApps()
             }
         }
@@ -1091,6 +1134,8 @@ final class AppVolumeMixer: ObservableObject {
         let defaultDeviceID: AudioObjectID?
         let systemOutputVolume: Double?
         let systemOutputMuted: Bool?
+        let inputDevices: [MixerInputDevice]
+        let inputUID: String?
         /// Nil where process taps do not exist (before macOS 14.4): the app
         /// list stays empty and no process object is looked at.
         let apps: [MixerApp]?
@@ -1185,6 +1230,13 @@ final class AppVolumeMixer: ObservableObject {
         if snapshot.outputDevices != outputDevices {
             outputDevices = snapshot.outputDevices
         }
+        if snapshot.inputUID != currentInputDeviceUID {
+            currentInputDeviceUID = snapshot.inputUID
+            if inputSwitchError != nil { inputSwitchError = nil }
+        }
+        if snapshot.inputDevices != inputDevices {
+            inputDevices = snapshot.inputDevices
+        }
         subscribeToOutputControls(of: snapshot.defaultDeviceID)
         applyOutputControls(volume: snapshot.systemOutputVolume, muted: snapshot.systemOutputMuted)
 
@@ -1213,8 +1265,8 @@ final class AppVolumeMixer: ObservableObject {
     /// Runs on `halQueue`. Every CoreAudio read of a refresh happens here and
     /// nothing outside the returned snapshot is touched.
     private static func readSnapshot(_ request: RefreshRequest) -> RefreshSnapshot {
-        let defaultUID = defaultOutputDeviceUID(selector: kAudioHardwarePropertyDefaultOutputDevice)
-        let systemSoundUID = defaultOutputDeviceUID(
+        let defaultUID = defaultDeviceUID(selector: kAudioHardwarePropertyDefaultOutputDevice)
+        let systemSoundUID = defaultDeviceUID(
             selector: kAudioHardwarePropertyDefaultSystemOutputDevice)
         let nextOutputDevices = outputDevices(defaultUID: defaultUID)
         let defaultDevice = nextOutputDevices.first { $0.uid == defaultUID }
@@ -1233,6 +1285,8 @@ final class AppVolumeMixer: ObservableObject {
                 : nil
         }
         let systemOutputMuted = defaultDevice.flatMap { outputMuted(for: $0.audioObjectID) }
+        let inputUID = defaultDeviceUID(selector: kAudioHardwarePropertyDefaultInputDevice)
+        let nextInputDevices = inputDevices()
 
         guard request.includeApps, isSupported else {
             return RefreshSnapshot(defaultUID: defaultUID,
@@ -1241,6 +1295,8 @@ final class AppVolumeMixer: ObservableObject {
                                    defaultDeviceID: defaultDevice?.audioObjectID,
                                    systemOutputVolume: systemOutputVolume,
                                    systemOutputMuted: systemOutputMuted,
+                                   inputDevices: nextInputDevices,
+                                   inputUID: inputUID,
                                    apps: nil,
                                    processObjects: [],
                                    lowered: lowered)
@@ -1360,6 +1416,8 @@ final class AppVolumeMixer: ObservableObject {
                                defaultDeviceID: defaultDevice?.audioObjectID,
                                systemOutputVolume: systemOutputVolume,
                                systemOutputMuted: systemOutputMuted,
+                               inputDevices: nextInputDevices,
+                               inputUID: inputUID,
                                apps: next,
                                processObjects: processObjects,
                                lowered: lowered)
@@ -1851,7 +1909,7 @@ final class AppVolumeMixer: ObservableObject {
         return false
     }
 
-    private static func outputDevices(defaultUID: String?) -> [MixerOutputDevice] {
+    private static func allDeviceIDs() -> [AudioObjectID] {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
                                                  mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)
@@ -1861,34 +1919,58 @@ final class AppVolumeMixer: ObservableObject {
         var deviceIDs = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject),
                                          &address, 0, nil, &size, &deviceIDs) == noErr else { return [] }
+        return deviceIDs
+    }
 
+    /// The UID and name of a device worth listing: connected and not hidden.
+    private static func listedIdentity(of deviceID: AudioObjectID) -> (uid: String, name: String)? {
+        var isAlive: UInt32 = 1
+        if read(deviceID, kAudioDevicePropertyDeviceIsAlive, &isAlive), isAlive == 0 {
+            return nil
+        }
+        var isHidden: UInt32 = 0
+        if read(deviceID, kAudioDevicePropertyIsHidden, &isHidden), isHidden != 0 {
+            return nil
+        }
+        var uidRef: CFString = "" as CFString
+        guard read(deviceID, kAudioDevicePropertyDeviceUID, &uidRef) else { return nil }
+        let uid = uidRef as String
+        guard !uid.isEmpty else { return nil }
+
+        var nameRef: CFString = "" as CFString
+        let name = read(deviceID, kAudioObjectPropertyName, &nameRef) ? nameRef as String : uid
+        return (uid, name)
+    }
+
+    /// Devices the system accepts as its input. The mixer's own aggregates
+    /// carry an input stream, but macOS never offers a private one as default.
+    private static func inputDevices() -> [MixerInputDevice] {
+        allDeviceIDs().compactMap { deviceID in
+            guard hasStreams(deviceID, scope: kAudioObjectPropertyScopeInput),
+                  canBeDefault(deviceID, selector: kAudioDevicePropertyDeviceCanBeDefaultDevice,
+                               scope: kAudioObjectPropertyScopeInput),
+                  let identity = listedIdentity(of: deviceID) else { return nil }
+            return MixerInputDevice(uid: identity.uid, name: identity.name, audioObjectID: deviceID)
+        }
+        .sorted { lhs, rhs in
+            MixerRoutingSupport.deviceDisplayOrderedBefore(
+                isDefault: false, name: lhs.name, uid: lhs.uid,
+                otherIsDefault: false, otherName: rhs.name, otherUID: rhs.uid)
+        }
+    }
+
+    private static func outputDevices(defaultUID: String?) -> [MixerOutputDevice] {
         var devices: [MixerOutputDevice] = []
-        for deviceID in deviceIDs {
-            guard hasOutputStreams(deviceID) else { continue }
-
-            var isAlive: UInt32 = 1
-            if read(deviceID, kAudioDevicePropertyDeviceIsAlive, &isAlive), isAlive == 0 {
-                continue
-            }
-            var isHidden: UInt32 = 0
-            if read(deviceID, kAudioDevicePropertyIsHidden, &isHidden), isHidden != 0 {
-                continue
-            }
+        for deviceID in allDeviceIDs() {
+            guard hasStreams(deviceID, scope: kAudioObjectPropertyScopeOutput),
+                  let (uid, name) = listedIdentity(of: deviceID) else { continue }
             let canBeDefaultOutput = canBeDefault(deviceID,
-                                                  selector: kAudioDevicePropertyDeviceCanBeDefaultDevice)
+                                                  selector: kAudioDevicePropertyDeviceCanBeDefaultDevice,
+                                                  scope: kAudioObjectPropertyScopeOutput)
             let canBeDefaultSystemOutput = canBeDefault(
                 deviceID,
-                selector: kAudioDevicePropertyDeviceCanBeDefaultSystemDevice)
-
-            var uidRef: CFString = "" as CFString
-            guard read(deviceID, kAudioDevicePropertyDeviceUID, &uidRef) else { continue }
-            let uid = uidRef as String
-            guard !uid.isEmpty else { continue }
-
-            var nameRef: CFString = "" as CFString
-            let name = read(deviceID, kAudioObjectPropertyName, &nameRef)
-                ? nameRef as String
-                : uid
+                selector: kAudioDevicePropertyDeviceCanBeDefaultSystemDevice,
+                scope: kAudioObjectPropertyScopeOutput)
             let dataSourceName = outputDataSourceName(for: deviceID)
 
             devices.append(MixerOutputDevice(id: uid,
@@ -1944,9 +2026,10 @@ final class AppVolumeMixer: ObservableObject {
         return nameRef as String
     }
 
-    private static func hasOutputStreams(_ deviceID: AudioObjectID) -> Bool {
+    private static func hasStreams(_ deviceID: AudioObjectID,
+                                   scope: AudioObjectPropertyScope) -> Bool {
         var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
-                                                 mScope: kAudioObjectPropertyScopeOutput,
+                                                 mScope: scope,
                                                  mElement: kAudioObjectPropertyElementMain)
         var size: UInt32 = 0
         return AudioObjectGetPropertyDataSize(deviceID, &address, 0, nil, &size) == noErr
@@ -1954,12 +2037,13 @@ final class AppVolumeMixer: ObservableObject {
     }
 
     private static func canBeDefault(_ deviceID: AudioObjectID,
-                                     selector: AudioObjectPropertySelector) -> Bool {
+                                     selector: AudioObjectPropertySelector,
+                                     scope: AudioObjectPropertyScope) -> Bool {
         var value: UInt32 = 0
-        return read(deviceID, selector, &value, scope: kAudioObjectPropertyScopeOutput) && value != 0
+        return read(deviceID, selector, &value, scope: scope) && value != 0
     }
 
-    private static func defaultOutputDeviceUID(
+    private static func defaultDeviceUID(
         selector: AudioObjectPropertySelector = kAudioHardwarePropertyDefaultOutputDevice
     ) -> String? {
         var defaultDevice = AudioObjectID(0)

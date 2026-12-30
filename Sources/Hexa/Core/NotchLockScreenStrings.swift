@@ -25,7 +25,7 @@ extension FeatureStrings {
         case .ptBR: return NotchLockScreenStrings(
             title: "Tela Bloqueada",
             show: "Mostrar na Tela Bloqueada",
-            showHint: "A música e as atividades do Dynamic Island, como temporizador, downloads e o próximo compromisso, aparecem acima do campo de senha. Quem puder ver sua tela também poderá lê-las.",
+            showHint: "A música e as atividades da Dynamic Island, como temporizador, downloads e o próximo compromisso, aparecem acima do campo de senha. Quem puder ver sua tela também poderá lê-las.",
             sounds: "Sons ao bloquear e desbloquear",
             soundsHint: "Toca o som de cadeado do macOS quando o Mac é bloqueado e desbloqueado.")
         case .es: return NotchLockScreenStrings(
